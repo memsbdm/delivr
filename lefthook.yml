@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=https://lefthook.dev/schema.json
+
+pre-commit:
+  parallel: true
+  commands:
+    frontend-format:
+      root: apps/frontend/
+      glob: "*.{ts,html,css,json,md}"
+      run: pnpm exec oxfmt --write {staged_files}
+      stage_fixed: true
+
+    backend-format:
+      root: apps/backend/
+      glob: "*.cs"
+      run: dotnet format Delivr.slnx --no-restore
+      stage_fixed: true
+
+pre-push:
+  parallel: true
+  commands:
+    frontend-test:
+      root: apps/frontend/
+      glob: "*.{ts,html,css,json}"
+      run: pnpm test
+
+    backend-test:
+      root: apps/backend/
+      glob: "*.{cs,csproj,slnx}"
+      run: dotnet test Delivr.slnx --no-restore

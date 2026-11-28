@@ -1,0 +1,27 @@
+{
+  "name": "@delivr",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -n frontend,backend -c cyan,magenta \"pnpm dev:frontend\" \"pnpm dev:backend\"",
+    "dev:frontend": "pnpm --filter @delivr/frontend start",
+    "dev:backend": "dotnet watch --project apps/backend/Delivr.Api",
+    "build": "pnpm build:frontend && pnpm build:backend",
+    "build:frontend": "pnpm --filter @delivr/frontend build",
+    "build:backend": "dotnet build apps/backend/Delivr.slnx --configuration Release",
+    "docker:up": "docker compose up -d",
+    "docker:down": "docker compose down",
+    "test": "pnpm test:frontend && pnpm test:backend",
+    "test:frontend": "pnpm --filter @delivr/frontend test",
+    "test:backend": "dotnet test apps/backend/Delivr.slnx",
+    "format": "pnpm format:frontend && pnpm format:backend",
+    "format:frontend": "pnpm --filter @delivr/frontend exec oxfmt --write .",
+    "format:backend": "dotnet format apps/backend/Delivr.slnx",
+    "prepare": "lefthook install"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.5",
+    "lefthook": "^2.2.2"
+  },
+  "packageManager": "pnpm@12.21.0"
+}

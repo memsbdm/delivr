@@ -1,0 +1,38 @@
+services:
+  database:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: delivr
+      POSTGRES_USER: delivr
+      POSTGRES_PASSWORD: delivr-dev-password
+    ports:
+      - 5432:5432
+    volumes:
+      - psql-data:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "secret"]
+    ports:
+      - 6379:6379
+    volumes:
+      - redis_volume:/data
+
+  mailer:
+    image: axllent/mailpit:v1.25
+    ports:
+      - 1025:1025
+      - 8025:8025
+
+  telemetry:
+    image: mcr.microsoft.com/dotnet/aspire-dashboard:latest
+    environment:
+      ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS: "true"
+    ports:
+      - 18888:18888
+      - 4317:18889
+      - 4318:18890
+
+volumes:
+  psql-data:
+  redis_volume:

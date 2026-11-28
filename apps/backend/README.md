@@ -1,0 +1,50 @@
+# .NET Delivr
+
+Minimal .NET 10 API using ASP.NET Core Minimal APIs, Entity Framework Core and PostgreSQL 18.
+
+## Getting started
+
+Store the development connection string outside the repository:
+
+```bash
+dotnet user-secrets set \
+  "ConnectionStrings:Delivr" \
+  "Host=localhost;Port=5432;Database=postgres;Username=postgres;Password=postgres" \
+  --project Delivr.Api
+```
+
+Start PostgreSQL, restore packages and run the API:
+
+```bash
+docker compose up -d
+dotnet restore
+dotnet ef database update \
+  --project Delivr.Infrastructure \
+  --startup-project Delivr.Api
+dotnet run --project Delivr.Api
+```
+
+The credentials in `compose.yml` are intended for local development only. Use a secret manager in production.
+
+Health probes are available at:
+
+- `/health/live` — the API process is running.
+- `/health/ready` — the API can connect to PostgreSQL.
+
+## Tests
+
+`Delivr.UnitTests` has no external dependencies. `Delivr.IntegrationTests` starts a disposable PostgreSQL 18 container and requires Docker.
+
+```bash
+dotnet test
+```
+
+## Git hooks
+
+Install [Lefthook](https://lefthook.dev/install/) on your machine, then install the repository hooks once after cloning:
+
+```bash
+lefthook install
+```
+
+The pre-commit hook formats code and stages its fixes. The pre-push hook runs all tests and therefore requires Docker for the integration-test PostgreSQL container.

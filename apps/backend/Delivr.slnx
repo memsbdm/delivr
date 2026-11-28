@@ -1,0 +1,8 @@
+<Solution>
+  <Project Path="Delivr.Api/Delivr.Api.csproj" />
+  <Project Path="Delivr.Application/Delivr.Application.csproj" />
+  <Project Path="Delivr.Domain/Delivr.Domain.csproj" />
+  <Project Path="Delivr.Infrastructure/Delivr.Infrastructure.csproj" />
+  <Project Path="Delivr.IntegrationTests/Delivr.IntegrationTests.csproj" />
+  <Project Path="Delivr.UnitTests/Delivr.UnitTests.csproj" />
+</Solution>

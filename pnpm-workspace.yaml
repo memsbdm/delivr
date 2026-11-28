@@ -1,0 +1,13 @@
+minimumReleaseAge: 4320 # 3 days
+
+packages:
+  - apps/*
+  - packages/*
+
+allowBuilds:
+  '@parcel/watcher': true
+  '@swc/core': true
+  esbuild: true
+  lefthook: true
+  lmdb: true
+  msgpackr-extract: true

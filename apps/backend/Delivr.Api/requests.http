@@ -1,0 +1,28 @@
+GET http://localhost:5282/health/live
+
+###
+GET http://localhost:5282/health/ready
+
+###
+POST http://localhost:5282/register
+Content-Type: application/json
+
+{
+    "email": "mbadem@example.com",
+    "password": "secret123"
+}
+
+###
+POST http://localhost:5282/login
+Content-Type: application/json
+
+{
+    "email": "mbadem@example.com",
+    "password": "secret123"
+}
+
+###
+GET http://localhost:5282/me
+
+###
+POST http://localhost:5282/logout

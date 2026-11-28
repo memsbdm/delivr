@@ -1,5 +1,5 @@
-using Microsoft.AspNetCore.Identity;
 using Delivr.Application.Abstractions.Security;
+using Microsoft.AspNetCore.Identity;
 
 namespace Delivr.Infrastructure.Security;
 

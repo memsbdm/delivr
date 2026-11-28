@@ -1,8 +1,8 @@
-using Microsoft.EntityFrameworkCore;
-using Npgsql;
 using Delivr.Application.Abstractions.Persistence;
 using Delivr.Domain.Entities;
 using Delivr.Domain.ValueObjects;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Delivr.Infrastructure.Persistence.Repositories;
 

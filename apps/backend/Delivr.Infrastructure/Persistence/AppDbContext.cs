@@ -1,5 +1,5 @@
-using Microsoft.EntityFrameworkCore;
 using Delivr.Domain.Entities;
+using Microsoft.EntityFrameworkCore;
 
 namespace Delivr.Infrastructure.Persistence;
 

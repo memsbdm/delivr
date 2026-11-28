@@ -1,6 +1,6 @@
+using Delivr.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
-using Delivr.Infrastructure.Persistence;
 
 namespace Delivr.Api.Health;
 

@@ -1,11 +1,11 @@
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Time.Testing;
 using Delivr.Domain.Entities;
 using Delivr.Domain.ValueObjects;
 using Delivr.Infrastructure.Persistence;
 using Delivr.Infrastructure.Persistence.Interceptors;
 using Delivr.Infrastructure.Persistence.Repositories;
 using Delivr.IntegrationTests.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Time.Testing;
 
 namespace Delivr.IntegrationTests.Persistence;
 

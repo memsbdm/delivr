@@ -1,6 +1,6 @@
+using Delivr.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
-using Delivr.Domain.Entities;
 
 namespace Delivr.Infrastructure.Persistence.Configurations;
 

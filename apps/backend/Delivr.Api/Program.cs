@@ -1,9 +1,9 @@
-using Microsoft.AspNetCore.Authentication.Cookies;
 using Delivr.Api.Features.Auth;
 using Delivr.Api.Health;
 using Delivr.Api.Observability;
 using Delivr.Application.Features.Auth;
 using Delivr.Infrastructure;
+using Microsoft.AspNetCore.Authentication.Cookies;
 
 var builder = WebApplication.CreateBuilder(args);
 

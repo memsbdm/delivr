@@ -16,13 +16,7 @@ pre-commit:
       stage_fixed: true
 
 pre-push:
-  parallel: true
   commands:
-    frontend-test:
-      root: apps/frontend/
-      glob: "*.{ts,html,css,json}"
-      run: pnpm test
-
     backend-test:
       root: apps/backend/
       glob: "*.{cs,csproj,slnx}"

@@ -11,7 +11,6 @@ builder.AddObservability();
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddApiHealthChecks();
 
-builder.Services.AddScoped<RegisterHandler>();
 builder.Services.AddScoped<LoginHandler>();
 
 builder.Services.AddProblemDetails();

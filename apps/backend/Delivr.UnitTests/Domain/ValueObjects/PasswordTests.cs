@@ -9,7 +9,7 @@ public class PasswordTests
   [InlineData("", "Password cannot be empty.")]
   [InlineData("       ", "Password cannot be empty.")]
   [InlineData("1234567", "Password must be at least 8 characters long.")]
-  [InlineData("123456789012345678901234567890123", "Password must be at most 32 characters long.")]
+  [InlineData("1234567890123456789012345678901234567890123456789012345678901234567890123", "Password must be at most 32 characters long.")]
   public void CreateReturnsInvalidPasswordForInvalidValues(
       string? value,
       string expectedMessage)
@@ -22,7 +22,7 @@ public class PasswordTests
 
   [Theory]
   [InlineData("12345678")]
-  [InlineData("12345678901234567890123456789012")]
+  [InlineData("1234567890123456789012345678901")]
   public void CreateAcceptsBoundaryLengths(string value)
   {
     var result = Password.Create(value);

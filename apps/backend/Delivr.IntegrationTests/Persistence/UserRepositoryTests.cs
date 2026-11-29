@@ -22,12 +22,12 @@ public sealed class UserRepositoryTests(PostgreSqlFixture postgreSql)
       TimeSpan.Zero);
 
   [Fact]
-  public async Task TryCreateUserPersistsAUserThatCanBeRetrieved()
+  public async Task TryCreatePersistsAnOrganizationAndUserAtomically()
   {
     await using var database = await CreateDatabaseAsync();
-    var user = CreateUser("User@Example.com");
+    var (organization, user) = CreateUser("User@Example.com");
 
-    var created = await database.Repository.TryCreateUser(user, CancellationToken.None);
+    var created = await database.Repository.TryCreate(organization, user, CancellationToken.None);
     database.Context.ChangeTracker.Clear();
 
     var byEmail = await database.Repository.GetUserByEmail(
@@ -39,51 +39,37 @@ public sealed class UserRepositoryTests(PostgreSqlFixture postgreSql)
     Assert.NotNull(byEmail);
     Assert.Equal(user.Id, byEmail.Id);
     Assert.Equal("user@example.com", byEmail.Email.Value);
+    Assert.Equal("Mehmet Badem", byEmail.FullName.Value);
+    Assert.Equal(organization.Id, byEmail.OrganizationId);
     Assert.Equal("stored-hash", byEmail.PasswordHash);
     Assert.NotNull(byId);
     Assert.Equal(user.Id, byId.Id);
   }
 
   [Fact]
-  public async Task IsEmailTakenReflectsPersistedUsers()
+  public async Task TryCreateReturnsFalseForADuplicateEmailWithoutLeavingAnOrganization()
   {
     await using var database = await CreateDatabaseAsync();
-    var email = CreateEmail("user@example.com");
-    await database.Repository.TryCreateUser(
-        new User(email, "stored-hash"),
-        CancellationToken.None);
+    var (firstOrganization, firstUser) = CreateUser("user@example.com");
+    await database.Repository.TryCreate(firstOrganization, firstUser, CancellationToken.None);
 
-    var taken = await database.Repository.IsEmailTaken(email, CancellationToken.None);
-    var available = await database.Repository.IsEmailTaken(
-        CreateEmail("other@example.com"),
-        CancellationToken.None);
-
-    Assert.True(taken);
-    Assert.False(available);
-  }
-
-  [Fact]
-  public async Task TryCreateUserReturnsFalseForADuplicateEmail()
-  {
-    await using var database = await CreateDatabaseAsync();
-    await database.Repository.TryCreateUser(
-        CreateUser("user@example.com"),
-        CancellationToken.None);
-
-    var duplicateCreated = await database.Repository.TryCreateUser(
-        CreateUser("USER@example.com"),
+    var (duplicateOrganization, duplicateUser) = CreateUser("USER@example.com");
+    var duplicateCreated = await database.Repository.TryCreate(
+        duplicateOrganization,
+        duplicateUser,
         CancellationToken.None);
 
     Assert.False(duplicateCreated);
     Assert.Equal(1, await database.Context.Users.CountAsync());
+    Assert.Equal(1, await database.Context.Organizations.CountAsync());
   }
 
   [Fact]
   public async Task TimestampInterceptorSetsCreationAndUpdateTimes()
   {
     await using var database = await CreateDatabaseAsync();
-    var user = CreateUser("user@example.com");
-    await database.Repository.TryCreateUser(user, CancellationToken.None);
+    var (organization, user) = CreateUser("user@example.com");
+    await database.Repository.TryCreate(organization, user, CancellationToken.None);
 
     Assert.Equal(InitialTime, user.CreatedAt);
     Assert.Equal(InitialTime, user.UpdatedAt);
@@ -114,9 +100,12 @@ public sealed class UserRepositoryTests(PostgreSqlFixture postgreSql)
         timeProvider);
   }
 
-  private static User CreateUser(string email)
+  private static (Organization Organization, User User) CreateUser(string email)
   {
-    return new User(CreateEmail(email), "stored-hash");
+    var organization = new Organization();
+    var fullName = Assert.IsType<FullName>(FullName.Create("Mehmet Badem").Value);
+    var user = new User(organization.Id, fullName, CreateEmail(email), "stored-hash");
+    return (organization, user);
   }
 
   private static Email CreateEmail(string value)

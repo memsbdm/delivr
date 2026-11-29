@@ -21,8 +21,19 @@ dotnet restore
 dotnet ef database update \
   --project Delivr.Infrastructure \
   --startup-project Delivr.Api
+dotnet run --project Delivr.Api -- create-user
 dotnet run --project Delivr.Api
 ```
+
+`create-user` prompts for a full name, email, and password. It creates the User and their isolated Organization in one transaction. Never pass credentials as command-line arguments.
+
+In a published container, use the same image with the CLI argument:
+
+```bash
+docker run --rm -it <delivr-image> create-user
+```
+
+ASP.NET Core stores its Data Protection key ring in PostgreSQL so seven-day sessions survive container replacement and remain valid across API replicas.
 
 The credentials in `compose.yml` are intended for local development only. Use a secret manager in production.
 

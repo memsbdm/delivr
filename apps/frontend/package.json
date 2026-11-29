@@ -7,7 +7,8 @@
     "ng": "ng",
     "start": "ng serve",
     "build": "ng build",
-    "watch": "ng build --watch --configuration development"
+    "watch": "ng build --watch --configuration development",
+    "api:generate": "orval --config orval.config.ts && oxfmt --write src/app/api/generated"
   },
   "dependencies": {
     "@angular/common": "^22.3.0",
@@ -16,6 +17,7 @@
     "@angular/forms": "^22.3.0",
     "@angular/platform-browser": "^22.3.0",
     "@angular/router": "^22.3.0",
+    "@tanstack/angular-query": "^5.108.4",
     "rxjs": "~7.8.0",
     "tslib": "^2.3.0"
   },
@@ -25,6 +27,7 @@
     "@angular/compiler-cli": "^22.3.0",
     "@tailwindcss/postcss": "^4.1.12",
     "jsdom": "^31.0.0",
+    "orval": "8.49.0",
     "oxfmt": "^0.78.0",
     "postcss": "^8.5.3",
     "tailwindcss": "^4.1.12",

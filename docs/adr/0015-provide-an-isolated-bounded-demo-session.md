@@ -10,7 +10,7 @@ The public demonstration must be immediately usable without creating an account,
 
 ## Decision
 
-An anonymous visitor receives a secure random session cookie, without email or browser fingerprinting. The 24-hour session contains one preconfigured project, source, and destination simulator and is limited to 100 events plus conservative ingestion-rate and IP-rate limits. The simulator can return 200, 400, 500, timeout, and a bounded `Retry-After`. The playground can send a fictional event itself and exposes an equivalent copyable curl command. A global kill switch can disable demo provisioning and ingestion. CAPTCHA is deferred unless observed abuse warrants it.
+An anonymous visitor receives a secure random session cookie, without email or browser fingerprinting. The session owns an invisible Organization so its Projects use the same tenancy boundary as private data without a User or role. The 24-hour session contains one preconfigured project, source, and controlled HTTP destination simulator and is limited to 100 events plus conservative ingestion-rate and IP-rate limits. The simulator can return 200, 400, 500, timeout, and a bounded `Retry-After`; the delivery engine performs the real persisted delivery flow. The playground can send a fictional event itself and exposes an equivalent copyable curl command. A global kill switch can disable demo provisioning and ingestion. CAPTCHA is deferred unless observed abuse warrants it.
 
 ## Alternatives
 

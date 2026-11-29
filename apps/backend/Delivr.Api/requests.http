@@ -4,7 +4,7 @@ GET http://localhost:5282/health/live
 GET http://localhost:5282/health/ready
 
 ###
-POST http://localhost:5282/login
+POST http://localhost:5282/api/login
 Content-Type: application/json
 
 {
@@ -13,7 +13,7 @@ Content-Type: application/json
 }
 
 ###
-GET http://localhost:5282/me
+GET http://localhost:5282/api/me
 
 ###
-POST http://localhost:5282/logout
+POST http://localhost:5282/api/logout

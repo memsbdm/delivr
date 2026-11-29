@@ -14,7 +14,12 @@ public static class LoginEndpoint
 
   public static RouteHandlerBuilder MapLoginEndpoint(this IEndpointRouteBuilder endpoints)
   {
-    return endpoints.MapPost("/login", Handle);
+    return endpoints.MapPost("/login", Handle)
+        .WithName("Login")
+        .WithTags("Auth")
+        .Produces(StatusCodes.Status204NoContent)
+        .ProducesValidationProblem()
+        .Produces(StatusCodes.Status401Unauthorized);
   }
 
   private static async Task<IResult> Handle(
@@ -27,14 +32,16 @@ public static class LoginEndpoint
     var result = await handler.Handle(command, cancellationToken);
 
     return await result.Match<Task<IResult>>(
-        (LoginSuccess success) => SignIn(success.User, httpContext),
-        (InvalidCredentials _) => Task.FromResult(InvalidCredentialsResponse()),
-        (InvalidEmail _) => Task.FromResult(InvalidCredentialsResponse()),
-        (InvalidPassword _) => Task.FromResult(InvalidCredentialsResponse()));
+        (Domain.Entities.User user) => SignIn(user, httpContext),
+        (InvalidCredentials _) => Task.FromResult(Results.Unauthorized()),
+        (InvalidEmail error) => Task.FromResult(Results.ValidationProblem(
+            new Dictionary<string, string[]> { ["email"] = [error.Message] })),
+        (InvalidPassword error) => Task.FromResult(Results.ValidationProblem(
+            new Dictionary<string, string[]> { ["password"] = [error.Message] })));
   }
 
   private static async Task<IResult> SignIn(
-      Delivr.Domain.Entities.User user,
+      Domain.Entities.User user,
       HttpContext httpContext)
   {
     var claims = new[]
@@ -44,17 +51,14 @@ public static class LoginEndpoint
     var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
     var principal = new ClaimsPrincipal(identity);
 
-    await httpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, principal);
+    await httpContext.SignInAsync(
+        CookieAuthenticationDefaults.AuthenticationScheme,
+        principal,
+        new AuthenticationProperties
+        {
+          IsPersistent = true,
+        });
 
-    return Results.Ok();
-  }
-
-  private static IResult InvalidCredentialsResponse()
-  {
-    return Results.Problem(
-        statusCode: StatusCodes.Status401Unauthorized,
-        title: "Invalid credentials.",
-        detail: "The provided email or password is incorrect."
-    );
+    return Results.NoContent();
   }
 }

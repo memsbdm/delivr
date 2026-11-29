@@ -1,26 +1,52 @@
+using System.Reflection;
+using Delivr.Api.Cli;
 using Delivr.Api.Features.Auth;
 using Delivr.Api.Health;
 using Delivr.Api.Observability;
-using Delivr.Application.Features.Auth;
+using Delivr.Application;
 using Delivr.Infrastructure;
+using Delivr.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.OpenApi;
 
-var builder = WebApplication.CreateBuilder(args);
+var isCreateUserCommand = CreateUserCli.IsRequested(args);
+var isOpenApiGeneration = Assembly.GetEntryAssembly()?.GetName().Name == "GetDocument.Insider";
+var builder = WebApplication.CreateBuilder(isCreateUserCommand ? [] : args);
 
 builder.AddObservability();
-builder.Services.AddInfrastructure(builder.Configuration);
-builder.Services.AddApiHealthChecks();
-
-builder.Services.AddScoped<LoginHandler>();
-
+builder.Services.AddApplication();
+builder.Services.AddOpenApi(options =>
+{
+  options.CreateSchemaReferenceId = jsonTypeInfo => jsonTypeInfo.Type.DeclaringType is { } declaringType
+      ? $"{declaringType.Name}{jsonTypeInfo.Type.Name}"
+      : OpenApiOptions.CreateDefaultSchemaReferenceId(jsonTypeInfo);
+});
 builder.Services.AddProblemDetails();
+
+if (!isOpenApiGeneration)
+{
+  builder.Services.AddInfrastructure(builder.Configuration);
+  builder.Services.AddApiHealthChecks();
+}
+
+var dataProtection = builder.Services.AddDataProtection()
+    .SetApplicationName("Delivr");
+
+if (!isOpenApiGeneration)
+{
+  dataProtection.PersistKeysToDbContext<AppDbContext>();
+}
 
 builder.Services
     .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>
     {
       options.Cookie.HttpOnly = true;
+      options.Cookie.Name = "delivr.session";
       options.Cookie.SameSite = SameSiteMode.Lax;
+      options.ExpireTimeSpan = TimeSpan.FromDays(7);
+      options.SlidingExpiration = false;
       options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
           ? CookieSecurePolicy.SameAsRequest
           : CookieSecurePolicy.Always;
@@ -40,10 +66,22 @@ builder.Services.AddAuthorization();
 
 var app = builder.Build();
 
+if (isCreateUserCommand)
+{
+  Environment.ExitCode = await CreateUserCli.Run(app.Services, CancellationToken.None);
+  return;
+}
+
 app.UseAuthentication();
 app.UseAuthorization();
 
-app.MapAuthEndpoints();
-app.MapApiHealthChecks();
+app.MapGroup("/api").MapAuthEndpoints();
+
+if (!isOpenApiGeneration)
+{
+  app.MapApiHealthChecks();
+}
 
 app.Run();
+
+public partial class Program;

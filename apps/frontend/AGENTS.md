@@ -44,6 +44,23 @@ You are an expert in TypeScript, Angular, and scalable web application developme
 - Keep state transformations pure and predictable
 - Do NOT use `mutate` on signals, use `update` or `set` instead
 
+## Server State and API Errors
+
+- Treat the Orval client as generated transport code. Regenerate it from OpenAPI and never edit generated files manually.
+- Use TanStack Query for remote state, mutations, caching, and invalidation. Reuse generated query keys.
+- Angular rejects failed requests with `HttpErrorResponse`; an Orval-generated error-body type is not the runtime error object.
+- Normalize `unknown` transport failures once, at the handwritten API or feature-service boundary, into a discriminated `ApiProblem` union.
+- Validate `HttpErrorResponse.error` at runtime before assigning a body type. Type assertions are not validation.
+- Model standard failures as `validation`, `unauthorized`, `forbidden`, `rate-limited`, `problem`, `network`, or `unexpected`. Add a kind only for a distinct actionable API outcome.
+- Map `ValidationProblemDetails.errors` into feature-specific fields such as `{ email?: string; password?: string }`. Components consume named fields rather than wire dictionaries.
+- Expose imperative feature operations as typed `ApiResult` values. Components handle failures with an exhaustive switch on `problem.kind`.
+- Keep HTTP statuses, `HttpErrorResponse`, Problem Details parsing, and wire field names outside components and templates.
+- Use status-only `401` and `403` responses unless the UI needs server-provided details. Use `ValidationProblemDetails` for field validation and `ProblemDetails` for meaningful general failures.
+- Model `429` only for endpoints that declare it and preserve `Retry-After` when present.
+- Authentication restoration returns anonymous only for `401`; network and server failures remain operational errors.
+
+Completion: generated files remain untouched, every error body is runtime-validated before narrowing, and UI code handles only feature-level typed results.
+
 ## Templates
 
 - Keep templates simple and avoid complex logic

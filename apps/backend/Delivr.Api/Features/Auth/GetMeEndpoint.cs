@@ -1,18 +1,29 @@
 using System.Security.Claims;
 using Delivr.Application.Abstractions.Persistence;
+using Microsoft.AspNetCore.Mvc;
 
 namespace Delivr.Api.Features.Auth;
 
 public static class GetMeEndpoint
 {
+  public sealed record Response(
+      Guid Id,
+      string FullName,
+      string Email);
+
   public static RouteHandlerBuilder MapGetMeEndpoint(this IEndpointRouteBuilder endpoints)
   {
-    return endpoints.MapGet("/me", Handle).RequireAuthorization();
+    return endpoints.MapGet("/me", Handle)
+        .WithName("GetMe")
+        .WithTags("Auth")
+        .Produces<Response>()
+        .Produces(StatusCodes.Status401Unauthorized)
+        .RequireAuthorization();
   }
 
   private static async Task<IResult> Handle(
       HttpContext httpContext,
-      IUserRepository userRepository,
+      [FromServices] IUserRepository userRepository,
       CancellationToken cancellationToken)
   {
     var userIdClaim = httpContext.User.FindFirst(ClaimTypes.NameIdentifier);
@@ -26,9 +37,12 @@ public static class GetMeEndpoint
 
     if (user == null)
     {
-      return Results.NotFound();
+      return Results.Unauthorized();
     }
 
-    return Results.Ok(new { user.Id, Email = user.Email.Value });
+    return Results.Ok(new Response(
+        user.Id,
+        user.FullName.Value,
+        user.Email.Value));
   }
 }

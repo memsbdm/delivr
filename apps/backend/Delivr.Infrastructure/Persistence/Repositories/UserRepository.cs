@@ -10,19 +10,18 @@ public sealed class UserRepository(AppDbContext dbContext) : IUserRepository
 {
   private readonly AppDbContext _dbContext = dbContext;
 
-  public async Task<bool> IsEmailTaken(Email email, CancellationToken cancellationToken)
+  public async Task<bool> TryCreate(
+      Organization organization,
+      User user,
+      CancellationToken cancellationToken)
   {
-    return await _dbContext.Users.AnyAsync(
-        u => u.Email.Value == email.Value,
-        cancellationToken);
-  }
-
-  public async Task<bool> TryCreateUser(User user, CancellationToken cancellationToken)
-  {
+    await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
     try
     {
+      await _dbContext.Organizations.AddAsync(organization, cancellationToken);
       await _dbContext.Users.AddAsync(user, cancellationToken);
       await _dbContext.SaveChangesAsync(cancellationToken);
+      await transaction.CommitAsync(cancellationToken);
       return true;
     }
     catch (DbUpdateException exception) when (
@@ -31,7 +30,8 @@ public sealed class UserRepository(AppDbContext dbContext) : IUserRepository
           SqlState: PostgresErrorCodes.UniqueViolation
         })
     {
-      _dbContext.Entry(user).State = EntityState.Detached;
+      await transaction.RollbackAsync(cancellationToken);
+      _dbContext.ChangeTracker.Clear();
       return false;
     }
   }
@@ -48,5 +48,11 @@ public sealed class UserRepository(AppDbContext dbContext) : IUserRepository
     return await _dbContext.Users.FirstOrDefaultAsync(
         u => u.Id == id,
         cancellationToken);
+  }
+
+  public async Task UpdateUser(User user, CancellationToken cancellationToken)
+  {
+    _dbContext.Users.Update(user);
+    await _dbContext.SaveChangesAsync(cancellationToken);
   }
 }

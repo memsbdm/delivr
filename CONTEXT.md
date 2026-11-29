@@ -8,19 +8,11 @@ DelivR is a webhook delivery platform. Its delivery core is designed with produc
 The product that receives, preserves, routes, and delivers webhook events to configured destinations.
 
 **Organization**:
-The tenant that owns **Projects** and groups its authorized **Members**.
+The invisible tenant boundary that owns **Projects** and isolates either a **User** or a **Demo Session**.
 _Avoid_: Account, workspace
 
-**Member**:
-A **User** acting within an **Organization** through a **Membership**.
-_Avoid_: Organization user
-
-**Membership**:
-The association that grants a **User** access to an **Organization**.
-_Avoid_: Organization access
-
 **User**:
-A person who can authenticate with DelivR and participate in one or more **Organizations**.
+A person who can authenticate with DelivR and owns one private **Organization**.
 _Avoid_: Account
 
 **Demo Session**:
@@ -56,7 +48,7 @@ The durable work and history for sending one **Event** to one **Destination**.
 _Avoid_: Job, task
 
 **Owner**:
-The **Member** with full authority over an **Organization**.
+A **User** with full authority over their private **Organization**.
 _Avoid_: Administrator
 
 **Idempotency Key**:

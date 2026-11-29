@@ -5,7 +5,7 @@ namespace Delivr.UnitTests.Fakes;
 internal sealed class FakePasswordHasher : IPasswordHasher
 {
   public string HashResult { get; set; } = "hashed-password";
-  public bool VerifyResult { get; set; }
+  public PasswordVerification VerifyResult { get; set; }
   public string? LastHashedPassword { get; private set; }
   public string? LastVerifiedPassword { get; private set; }
   public string? LastVerifiedHash { get; private set; }
@@ -16,7 +16,7 @@ internal sealed class FakePasswordHasher : IPasswordHasher
     return HashResult;
   }
 
-  public bool Verify(string password, string hashedPassword)
+  public PasswordVerification Verify(string password, string hashedPassword)
   {
     LastVerifiedPassword = password;
     LastVerifiedHash = hashedPassword;

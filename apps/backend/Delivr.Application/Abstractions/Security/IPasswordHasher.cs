@@ -3,5 +3,12 @@ namespace Delivr.Application.Abstractions.Security;
 public interface IPasswordHasher
 {
   string Hash(string password);
-  bool Verify(string password, string hashedPassword);
+  PasswordVerification Verify(string password, string hashedPassword);
+}
+
+public enum PasswordVerification
+{
+  Failed,
+  Success,
+  SuccessRehashNeeded,
 }

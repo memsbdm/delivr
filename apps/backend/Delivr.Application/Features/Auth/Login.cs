@@ -10,12 +10,11 @@ public sealed record LoginCommand(
     string? Email,
     string? Password);
 
-public sealed record LoginSuccess(User User);
 public sealed record InvalidCredentials;
 
 public class LoginHandler(IUserRepository userRepository, IPasswordHasher passwordHasher)
 {
-  public async Task<OneOf<LoginSuccess, InvalidCredentials, InvalidEmail, InvalidPassword>> Handle(
+  public async Task<OneOf<User, InvalidCredentials, InvalidEmail, InvalidPassword>> Handle(
       LoginCommand command,
       CancellationToken cancellationToken)
   {
@@ -37,11 +36,18 @@ public class LoginHandler(IUserRepository userRepository, IPasswordHasher passwo
       return new InvalidCredentials();
     }
 
-    if (!passwordHasher.Verify(password.Value, user.PasswordHash))
+    var verification = passwordHasher.Verify(password.Value, user.PasswordHash);
+    if (verification == PasswordVerification.Failed)
     {
       return new InvalidCredentials();
     }
 
-    return new LoginSuccess(user);
+    if (verification == PasswordVerification.SuccessRehashNeeded)
+    {
+      user.PasswordHash = passwordHasher.Hash(password.Value);
+      await userRepository.UpdateUser(user, cancellationToken);
+    }
+
+    return user;
   }
 }

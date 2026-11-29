@@ -50,7 +50,7 @@ public class LoginHandlerTests
   public async Task HandleReturnsInvalidCredentialsWhenPasswordDoesNotMatch()
   {
     _userRepository.UserByEmail = CreateUser();
-    _passwordHasher.VerifyResult = false;
+    _passwordHasher.VerifyResult = Delivr.Application.Abstractions.Security.PasswordVerification.Failed;
     var handler = CreateHandler();
 
     var result = await handler.Handle(
@@ -67,15 +67,32 @@ public class LoginHandlerTests
   {
     var user = CreateUser();
     _userRepository.UserByEmail = user;
-    _passwordHasher.VerifyResult = true;
+    _passwordHasher.VerifyResult = Delivr.Application.Abstractions.Security.PasswordVerification.Success;
     var handler = CreateHandler();
 
     var result = await handler.Handle(
         new LoginCommand("user@example.com", "secret123"),
         CancellationToken.None);
 
-    var success = Assert.IsType<LoginSuccess>(result.Value);
-    Assert.Same(user, success.User);
+    Assert.Same(user, Assert.IsType<User>(result.Value));
+  }
+
+  [Fact]
+  public async Task HandleRehashesThePasswordWhenTheStoredHashNeedsAnUpgrade()
+  {
+    var user = CreateUser();
+    _userRepository.UserByEmail = user;
+    _passwordHasher.VerifyResult =
+        Delivr.Application.Abstractions.Security.PasswordVerification.SuccessRehashNeeded;
+    _passwordHasher.HashResult = "upgraded-hash";
+
+    var result = await CreateHandler().Handle(
+        new LoginCommand("user@example.com", "secret123"),
+        CancellationToken.None);
+
+    Assert.IsType<User>(result.Value);
+    Assert.Equal("upgraded-hash", user.PasswordHash);
+    Assert.True(_userRepository.Updated);
   }
 
   private LoginHandler CreateHandler()
@@ -86,6 +103,7 @@ public class LoginHandlerTests
   private static User CreateUser()
   {
     var email = Assert.IsType<Email>(Email.Create("user@example.com").Value);
-    return new User(email, "stored-hash");
+    var fullName = Assert.IsType<FullName>(FullName.Create("Mehmet Badem").Value);
+    return new User(Guid.CreateVersion7(), fullName, email, "stored-hash");
   }
 }

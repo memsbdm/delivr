@@ -12,9 +12,14 @@ public sealed class PasswordHasher : IPasswordHasher
     return _passwordHasher.HashPassword(null!, password);
   }
 
-  public bool Verify(string password, string hashedPassword)
+  public PasswordVerification Verify(string password, string hashedPassword)
   {
     var result = _passwordHasher.VerifyHashedPassword(null!, hashedPassword, password);
-    return result != PasswordVerificationResult.Failed;
+    return result switch
+    {
+      PasswordVerificationResult.Success => PasswordVerification.Success,
+      PasswordVerificationResult.SuccessRehashNeeded => PasswordVerification.SuccessRehashNeeded,
+      _ => PasswordVerification.Failed,
+    };
   }
 }

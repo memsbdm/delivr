@@ -57,7 +57,8 @@
               "buildTarget": "delivr:build:production"
             },
             "development": {
-              "buildTarget": "delivr:build:development"
+              "buildTarget": "delivr:build:development",
+              "proxyConfig": "proxy.conf.json"
             }
           },
           "defaultConfiguration": "development"

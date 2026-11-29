@@ -8,6 +8,12 @@ export const routes: Routes = [
     loadComponent: () => import("./auth/login.page").then((module) => module.LoginPage),
   },
   {
+    path: "projects/:projectId",
+    canActivate: [authenticatedGuard],
+    loadComponent: () =>
+      import("./projects/project-detail.page").then((module) => module.ProjectDetailPage),
+  },
+  {
     path: "",
     canActivate: [authenticatedGuard],
     loadComponent: () =>

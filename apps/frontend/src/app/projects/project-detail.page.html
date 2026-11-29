@@ -1,0 +1,142 @@
+<app-management-header />
+<main class="mx-auto max-w-5xl px-[clamp(1rem,5vw,4rem)] py-10 lg:py-16">
+  <a routerLink="/" class="font-bold text-violet-800 underline dark:text-violet-400"
+    >← All projects</a
+  >
+  @if (projectQuery.isPending()) {
+    <p class="mt-10" role="status">Loading project…</p>
+  } @else if (projectQuery.isError()) {
+    <div class="mt-10 border-l-4 border-red-700 bg-red-100 p-4 text-red-800" role="alert">
+      <p>{{ queryError() }}</p>
+      <button
+        type="button"
+        class="mt-2 cursor-pointer font-bold underline"
+        (click)="projectQuery.refetch()"
+      >
+        Try again
+      </button>
+    </div>
+  } @else if (projectQuery.data(); as project) {
+    <section
+      class="mt-8 rounded-ms border border-gray-800 bg-off-white p-[clamp(1.5rem,5vw,3.5rem)] shadow-medium dark:border-gray-400 dark:bg-gray-800"
+      aria-labelledby="project-title"
+    >
+      <span
+        class="inline-flex rounded-full px-2.5 py-1 text-xs font-extrabold"
+        [class]="project.isArchived ? 'bg-gray-200 text-gray-700' : 'bg-lime-200 text-lime-900'"
+        >{{ project.isArchived ? "Archived" : "Active" }}</span
+      >
+      <h1
+        id="project-title"
+        class="mt-4 text-4xl leading-tight font-bold tracking-[-0.04em] dark:text-off-white"
+      >
+        {{ project.name }}
+      </h1>
+      <dl class="mt-8 grid gap-5 border-t border-gray-200 pt-6 sm:grid-cols-3 dark:border-gray-600">
+        <div>
+          <dt class="text-sm font-bold text-gray-500 dark:text-gray-300">Created</dt>
+          <dd class="mt-1 dark:text-off-white">{{ project.createdAt | date: "medium" }}</dd>
+        </div>
+        <div>
+          <dt class="text-sm font-bold text-gray-500 dark:text-gray-300">Updated</dt>
+          <dd class="mt-1 dark:text-off-white">{{ project.updatedAt | date: "medium" }}</dd>
+        </div>
+        <div>
+          <dt class="text-sm font-bold text-gray-500 dark:text-gray-300">Project ID</dt>
+          <dd class="mt-1 break-all font-mono text-sm dark:text-off-white">{{ project.id }}</dd>
+        </div>
+      </dl>
+
+      @if (!project.isArchived) {
+        <div class="mt-8 flex flex-wrap gap-3">
+          <button
+            type="button"
+            class="cursor-pointer rounded-ms bg-violet-800 px-4 py-3 font-bold text-off-white focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-violet-600"
+            (click)="startEditing()"
+          >
+            Rename
+          </button>
+          <button
+            type="button"
+            class="cursor-pointer rounded-ms border border-red-700 px-4 py-3 font-bold text-red-800 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-red-700 dark:text-red-300"
+            (click)="archive()"
+            [disabled]="submitting()"
+          >
+            Archive
+          </button>
+        </div>
+      } @else {
+        <p
+          class="mt-8 border-l-4 border-gray-500 bg-gray-100 p-4 text-gray-700 dark:bg-gray-700 dark:text-gray-100"
+        >
+          Archived projects remain available for historical context and cannot be changed.
+        </p>
+      }
+
+      @if (editing()) {
+        <form
+          class="mt-8 grid max-w-lg gap-2 border-t border-gray-200 pt-6 dark:border-gray-600"
+          (submit)="$event.preventDefault(); rename()"
+          novalidate
+        >
+          <label for="rename-project" class="font-bold dark:text-gray-200">Project name</label>
+          <input
+            id="rename-project"
+            type="text"
+            class="rounded-ms border border-gray-400 bg-off-white px-4 py-3 text-gray-800 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-violet-600"
+            [formField]="renameForm.name"
+            [attr.aria-invalid]="
+              (renameForm.name().touched() && renameForm.name().invalid()) || !!nameError()
+            "
+            aria-describedby="rename-error"
+          />
+          @if (renameForm.name().touched() && renameForm.name().invalid()) {
+            <p id="rename-error" class="text-sm text-red-700 dark:text-red-300">
+              {{ renameForm.name().errors()[0].message }}
+            </p>
+          } @else if (nameError()) {
+            <p id="rename-error" class="text-sm text-red-700 dark:text-red-300">
+              {{ nameError() }}
+            </p>
+          }
+          <div class="mt-3 flex gap-3">
+            <button
+              type="submit"
+              class="cursor-pointer rounded-ms bg-violet-800 px-4 py-3 font-bold text-off-white disabled:opacity-65"
+              [disabled]="submitting()"
+            >
+              Save name
+            </button>
+            <button
+              type="button"
+              class="cursor-pointer px-4 py-3 font-bold underline dark:text-gray-200"
+              (click)="editing.set(false)"
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      }
+      @if (error()) {
+        <p class="mt-6 border-l-4 border-red-700 bg-red-100 p-4 text-red-800" role="alert">
+          {{ error() }}
+        </p>
+      }
+
+      <div class="mt-12 grid gap-4 sm:grid-cols-2" aria-label="Upcoming project resources">
+        <div class="rounded-ms border border-dashed border-gray-400 p-5 dark:border-gray-600">
+          <h2 class="text-xl font-bold dark:text-off-white">Sources</h2>
+          <p class="mt-1 text-gray-500 dark:text-gray-300">
+            Source management arrives in the next slice.
+          </p>
+        </div>
+        <div class="rounded-ms border border-dashed border-gray-400 p-5 dark:border-gray-600">
+          <h2 class="text-xl font-bold dark:text-off-white">Destinations</h2>
+          <p class="mt-1 text-gray-500 dark:text-gray-300">
+            Destination management arrives in a later slice.
+          </p>
+        </div>
+      </div>
+    </section>
+  }
+</main>

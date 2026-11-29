@@ -1,9 +1,12 @@
 using System.Reflection;
+using Delivr.Api.Authorization;
 using Delivr.Api.Cli;
 using Delivr.Api.Features.Auth;
+using Delivr.Api.Features.Projects;
 using Delivr.Api.Health;
 using Delivr.Api.Observability;
 using Delivr.Application;
+using Delivr.Application.Abstractions.Authorization;
 using Delivr.Infrastructure;
 using Delivr.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -63,6 +66,8 @@ builder.Services
     });
 
 builder.Services.AddAuthorization();
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<ICurrentOrganization, CurrentOrganization>();
 
 var app = builder.Build();
 
@@ -75,7 +80,9 @@ if (isCreateUserCommand)
 app.UseAuthentication();
 app.UseAuthorization();
 
-app.MapGroup("/api").MapAuthEndpoints();
+var api = app.MapGroup("/api");
+api.MapAuthEndpoints();
+api.MapProjectEndpoints();
 
 if (!isOpenApiGeneration)
 {

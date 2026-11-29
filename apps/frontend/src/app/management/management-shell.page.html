@@ -1,50 +1,129 @@
-<header
-  class="flex items-center justify-between gap-4 border-b border-gray-300 bg-off-white px-[clamp(1rem,5vw,4rem)] py-4"
->
-  <a href="/" class="text-xl font-extrabold text-gray-800 no-underline">DelivR</a>
-  <div class="flex items-center gap-4">
-    <span class="hidden text-right sm:grid"
-      ><strong>{{ auth.user()?.fullName }}</strong
-      ><small class="text-gray-500">{{ auth.user()?.email }}</small></span
+<app-management-header />
+<main class="mx-auto max-w-6xl px-[clamp(1rem,5vw,4rem)] py-10 lg:py-16">
+  <div class="grid items-start gap-10 lg:grid-cols-[1fr_22rem]">
+    <section aria-labelledby="projects-title">
+      <p
+        class="text-xs font-extrabold tracking-[0.13em] text-violet-800 uppercase dark:text-violet-400"
+      >
+        Management console
+      </p>
+      <div class="mt-3 flex flex-wrap items-end justify-between gap-5">
+        <div>
+          <h1
+            id="projects-title"
+            class="text-4xl leading-tight font-bold tracking-[-0.04em] dark:text-off-white"
+          >
+            Projects
+          </h1>
+          <p class="mt-2 max-w-xl text-gray-600 dark:text-gray-300">
+            Separate integrations into durable operational boundaries.
+          </p>
+        </div>
+        <label class="flex cursor-pointer items-center gap-2 text-sm font-bold dark:text-gray-200">
+          <input
+            type="checkbox"
+            class="h-5 w-5 accent-violet-800"
+            [checked]="includeArchived()"
+            (change)="includeArchived.set(!includeArchived())"
+          />
+          Include archived
+        </label>
+      </div>
+
+      @if (projectsQuery.isPending()) {
+        <p class="mt-10 text-gray-600 dark:text-gray-300" role="status">Loading projects…</p>
+      } @else if (projectsQuery.isError()) {
+        <div class="mt-10 border-l-4 border-red-700 bg-red-100 p-4 text-red-800" role="alert">
+          <p>{{ queryError() }}</p>
+          <button
+            type="button"
+            class="mt-2 cursor-pointer font-bold underline"
+            (click)="projectsQuery.refetch()"
+          >
+            Try again
+          </button>
+        </div>
+      } @else if (projectsQuery.data()?.length === 0) {
+        <div
+          class="mt-10 rounded-ms border border-dashed border-gray-400 bg-off-white p-8 dark:border-gray-600 dark:bg-gray-800"
+        >
+          <h2 class="text-xl font-bold dark:text-off-white">No projects yet</h2>
+          <p class="mt-2 text-gray-600 dark:text-gray-300">
+            Create the first boundary for an integration.
+          </p>
+        </div>
+      } @else {
+        <ul class="mt-8 grid gap-4 sm:grid-cols-2" aria-label="Projects">
+          @for (project of projectsQuery.data(); track project.id) {
+            <li>
+              <a
+                [routerLink]="['/projects', project.id]"
+                class="block h-full rounded-ms border border-gray-800 bg-off-white p-5 shadow-small transition-transform hover:-translate-y-0.5 focus-visible:outline-3 focus-visible:outline-offset-3 focus-visible:outline-violet-600 dark:border-gray-400 dark:bg-gray-800"
+              >
+                <span
+                  class="inline-flex rounded-full px-2.5 py-1 text-xs font-extrabold"
+                  [class]="
+                    project.isArchived ? 'bg-gray-200 text-gray-700' : 'bg-lime-200 text-lime-900'
+                  "
+                  >{{ projectStatus(project) }}</span
+                >
+                <h2 class="mt-4 text-xl font-bold dark:text-off-white">{{ project.name }}</h2>
+                <p class="mt-1 text-sm text-gray-500 dark:text-gray-300">
+                  Updated {{ project.updatedAt | date: "mediumDate" }}
+                </p>
+              </a>
+            </li>
+          }
+        </ul>
+      }
+    </section>
+
+    <aside
+      class="rounded-ms border border-gray-800 bg-off-white p-6 shadow-medium dark:border-gray-400 dark:bg-gray-800"
+      aria-labelledby="create-title"
     >
-    <button
-      class="cursor-pointer rounded-ms border border-gray-800 bg-off-white px-3.5 py-2.5 font-bold text-gray-800 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-violet-600 disabled:cursor-wait disabled:opacity-65"
-      type="button"
-      (click)="logout()"
-      [disabled]="signingOut()"
-    >
-      Sign out
-    </button>
+      <h2 id="create-title" class="text-2xl font-bold dark:text-off-white">New project</h2>
+      <p class="mt-2 text-sm text-gray-600 dark:text-gray-300">
+        Names are unique among active projects.
+      </p>
+      <form class="mt-6 grid gap-2" (submit)="$event.preventDefault(); create()" novalidate>
+        <label for="project-name" class="font-bold dark:text-gray-200">Name</label>
+        <input
+          id="project-name"
+          type="text"
+          autocomplete="off"
+          class="rounded-ms border border-gray-400 bg-off-white px-4 py-3 text-gray-800 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-violet-600"
+          [formField]="createForm.name"
+          [attr.aria-invalid]="
+            (createForm.name().touched() && createForm.name().invalid()) || !!nameError()
+          "
+          aria-describedby="project-name-help project-name-error"
+        />
+        <p id="project-name-help" class="text-xs text-gray-500 dark:text-gray-300">
+          1–100 characters.
+        </p>
+        @if (createForm.name().touched() && createForm.name().invalid()) {
+          <p id="project-name-error" class="text-sm text-red-700 dark:text-red-300">
+            {{ createForm.name().errors()[0].message }}
+          </p>
+        } @else if (nameError()) {
+          <p id="project-name-error" class="text-sm text-red-700 dark:text-red-300">
+            {{ nameError() }}
+          </p>
+        }
+        @if (error()) {
+          <p class="mt-2 border-l-4 border-red-700 bg-red-100 p-3 text-red-800" role="alert">
+            {{ error() }}
+          </p>
+        }
+        <button
+          type="submit"
+          class="mt-4 cursor-pointer rounded-ms bg-violet-800 px-4 py-3 font-extrabold text-off-white hover:bg-violet-700 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-violet-600 disabled:cursor-wait disabled:opacity-65"
+          [disabled]="submitting()"
+        >
+          {{ submitting() ? "Creating…" : "Create project" }}
+        </button>
+      </form>
+    </aside>
   </div>
-</header>
-<main class="mx-auto max-w-6xl px-[clamp(1rem,5vw,4rem)] py-[clamp(3rem,10vw,8rem)]">
-  <p class="text-xs font-extrabold tracking-[0.13em] text-violet-800 uppercase">
-    Management console
-  </p>
-  <h1
-    class="mt-3 mb-4 max-w-[14ch] text-[clamp(2.7rem,6vw,5.6rem)] leading-[0.96] font-bold tracking-[-0.06em]"
-  >
-    Delivery operations start here.
-  </h1>
-  <p class="max-w-xl text-lg leading-relaxed text-gray-600">
-    Your authenticated workspace is ready. Projects will arrive in the next product slice.
-  </p>
-  @if (error()) {
-    <div class="mt-8 border-l-4 border-red-700 bg-red-100 px-4 py-3 text-red-800" role="alert">
-      {{ error() }}
-    </div>
-  }
-  <section
-    class="mt-12 flex max-w-lg items-center gap-4 rounded-ms border border-gray-800 bg-off-white p-5 shadow-small"
-    aria-label="Environment status"
-  >
-    <span
-      class="h-3 w-3 rounded-full bg-lime-700 shadow-[0_0_0_0.3rem_var(--color-lime-200)]"
-      aria-hidden="true"
-    ></span>
-    <div>
-      <strong>Private session active</strong>
-      <p class="mt-1 text-gray-500">Protected by a seven-day, same-origin cookie.</p>
-    </div>
-  </section>
 </main>

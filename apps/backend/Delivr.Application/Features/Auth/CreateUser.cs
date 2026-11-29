@@ -7,7 +7,6 @@ using OneOf;
 namespace Delivr.Application.Features.Auth;
 
 public sealed record CreateUserCommand(string? FullName, string? Email, string? Password);
-public sealed record EmailAlreadyTaken;
 
 public sealed class CreateUserHandler(IUserRepository userRepository, IPasswordHasher passwordHasher)
 {

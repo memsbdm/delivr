@@ -24,6 +24,7 @@ public static class DependencyInjection
             .UseNpgsql(connectionString)
             .AddInterceptors(serviceProvider.GetRequiredService<TimestampInterceptor>()));
     services.AddScoped<IUserRepository, UserRepository>();
+    services.AddScoped<IProjectRepository, ProjectRepository>();
     services.AddScoped<IPasswordHasher, PasswordHasher>();
 
     return services;

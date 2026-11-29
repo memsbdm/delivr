@@ -5,7 +5,7 @@ description: Create or change DelivR Application commands, handlers, typed outco
 
 # DelivR application feature pattern
 
-Model each use case as a command and handler under `Features/<Feature>/`. Handlers validate domain values, orchestrate ports, and return explicit expected outcomes.
+Model each use case as a command and handler under `Features/<Feature>/`. Put each handler in its own file. Keep feature-shared expected errors in `Errors.cs`; validation errors owned by domain values remain in Domain. Handlers validate domain values, orchestrate ports, and return explicit expected outcomes.
 
 ## Typed outcomes
 

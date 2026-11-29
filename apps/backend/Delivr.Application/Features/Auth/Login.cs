@@ -10,8 +10,6 @@ public sealed record LoginCommand(
     string? Email,
     string? Password);
 
-public sealed record InvalidCredentials;
-
 public class LoginHandler(IUserRepository userRepository, IPasswordHasher passwordHasher)
 {
   public async Task<OneOf<User, InvalidCredentials, InvalidEmail, InvalidPassword>> Handle(

@@ -4,7 +4,7 @@
  * Delivr.Api | v1
  * OpenAPI spec version: 1.0.0
  */
-import { HttpClient } from "@angular/common/http";
+import { HttpClient, HttpParams } from "@angular/common/http";
 
 import { inject } from "@angular/core";
 
@@ -21,6 +21,11 @@ import type {
 import { fromEvent, lastValueFrom } from "rxjs";
 
 import { takeUntil } from "rxjs/operators";
+
+export interface CreateProjectEndpointRequest {
+  /** @nullable */
+  name: string | null;
+}
 
 export interface GetMeEndpointResponse {
   id: string;
@@ -54,6 +59,111 @@ export interface LoginEndpointRequest {
   password: string | null;
 }
 
+export interface ProblemDetails {
+  /** @nullable */
+  type?: string | null;
+  /** @nullable */
+  title?: string | null;
+  /**
+   * @nullable
+   * @pattern ^-?(?:0|[1-9]\d*)$
+   */
+  status?: number | string | null;
+  /** @nullable */
+  detail?: string | null;
+  /** @nullable */
+  instance?: string | null;
+}
+
+export interface ProjectResponse {
+  id: string;
+  name: string;
+  isArchived: boolean;
+  /** @nullable */
+  archivedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RenameProjectEndpointRequest {
+  /** @nullable */
+  name: string | null;
+}
+
+export type ListProjectsParams = {
+  includeArchived?: boolean;
+};
+
+type AngularHttpParamValue = string | number | boolean | Array<string | number | boolean>;
+type AngularHttpParamValueWithNullable = AngularHttpParamValue | null;
+
+function filterParams(
+  params: object,
+  requiredNullableKeys?: ReadonlySet<string>,
+  preserveRequiredNullables?: false,
+  passthroughKeys?: undefined,
+): Record<string, AngularHttpParamValue>;
+function filterParams(
+  params: object,
+  requiredNullableKeys: ReadonlySet<string> | undefined,
+  preserveRequiredNullables: true,
+  passthroughKeys?: undefined,
+): Record<string, AngularHttpParamValueWithNullable>;
+function filterParams(
+  params: object,
+  requiredNullableKeys: ReadonlySet<string> | undefined,
+  preserveRequiredNullables: boolean | undefined,
+  passthroughKeys: ReadonlySet<string>,
+): Record<string, unknown>;
+function filterParams(
+  params: object,
+  requiredNullableKeys: ReadonlySet<string> = new Set(),
+  preserveRequiredNullables = false,
+  passthroughKeys: ReadonlySet<string> = new Set(),
+): Record<string, unknown> {
+  const filteredParams: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(params as Record<string, unknown>)) {
+    if (passthroughKeys.has(key)) {
+      if (value !== undefined) {
+        filteredParams[key] = value;
+      }
+      continue;
+    }
+    if (Array.isArray(value)) {
+      const filtered = value
+        .filter(
+          (item) =>
+            item != null &&
+            (typeof item === "string" ||
+              typeof item === "number" ||
+              typeof item === "boolean" ||
+              (item instanceof Date && !Number.isNaN(item.getTime()))),
+        )
+        .map((item) => (item instanceof Date ? item.toISOString() : item)) as Array<
+        string | number | boolean
+      >;
+      if (filtered.length) {
+        filteredParams[key] = filtered;
+      }
+    } else if (value === null && requiredNullableKeys.has(key)) {
+      // With a paramsSerializer (preserveRequiredNullables) the literal null
+      // is passed through for it to consume; without one, emit an empty
+      // string so the required key still reaches the wire as `?key=`
+      // instead of being silently dropped. See #3712.
+      filteredParams[key] = preserveRequiredNullables ? null : "";
+    } else if (value instanceof Date && !Number.isNaN(value.getTime())) {
+      // useDates produces Date query params; serialize to ISO so they reach
+      // the wire instead of being dropped by the primitive check below. See #3856.
+      filteredParams[key] = value.toISOString();
+    } else if (
+      value != null &&
+      (typeof value === "string" || typeof value === "number" || typeof value === "boolean")
+    ) {
+      filteredParams[key] = value;
+    }
+  }
+  return filteredParams;
+}
 export const login = (
   http: HttpClient,
   loginEndpointRequest: LoginEndpointRequest,
@@ -245,3 +355,395 @@ export function injectGetMe<TData = Awaited<ReturnType<typeof getMe>>, TError = 
 
   return query;
 }
+
+export const listProjects = (
+  http: HttpClient,
+  params?: ListProjectsParams,
+  options?: { signal?: AbortSignal | null },
+): Promise<ProjectResponse[]> => {
+  const httpParams = params
+    ? new HttpParams({ fromObject: filterParams(params, new Set<string>([])) })
+    : undefined;
+  const url = `/api/projects`;
+  const request$ = http.get<ProjectResponse[]>(url, { params: httpParams });
+  if (options?.signal) {
+    return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, "abort"))));
+  }
+  return lastValueFrom(request$);
+};
+
+export const getListProjectsQueryKey = (params?: ListProjectsParams) => {
+  return [`/api/projects`, ...(params ? [params] : [])] as const;
+};
+
+export const getListProjectsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listProjects>>,
+  TError = void,
+>(
+  http: HttpClient,
+  params?: ListProjectsParams,
+  options?: {
+    query?: Partial<CreateQueryOptions<Awaited<ReturnType<typeof listProjects>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListProjectsQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listProjects>>> = ({ signal }) =>
+    listProjects(http, params, { signal, ...fetchOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
+    Awaited<ReturnType<typeof listProjects>>,
+    TError,
+    TData
+  >;
+};
+
+export type ListProjectsQueryResult = NonNullable<Awaited<ReturnType<typeof listProjects>>>;
+export type ListProjectsQueryError = void;
+
+export function injectListProjects<TData = Awaited<ReturnType<typeof listProjects>>, TError = void>(
+  params?: ListProjectsParams | (() => ListProjectsParams | undefined),
+  options?:
+    | {
+        query?: Partial<
+          CreateQueryOptions<Awaited<ReturnType<typeof listProjects>>, TError, TData>
+        >;
+        fetch?: RequestInit;
+      }
+    | (() => {
+        query?: Partial<
+          CreateQueryOptions<Awaited<ReturnType<typeof listProjects>>, TError, TData>
+        >;
+        fetch?: RequestInit;
+      }),
+): CreateQueryResult<TData, TError> {
+  const http = inject(HttpClient);
+
+  const query = injectQuery(() => {
+    // Resolve params if getter function (for signal reactivity)
+    const _params = typeof params === "function" ? params() : params;
+    // Resolve options if getter function (for signal reactivity)
+    const _options = typeof options === "function" ? options() : options;
+    return getListProjectsQueryOptions(http, _params, _options);
+  }) as CreateQueryResult<TData, TError>;
+
+  return query;
+}
+
+export const createProject = (
+  http: HttpClient,
+  createProjectEndpointRequest: CreateProjectEndpointRequest,
+  options?: { signal?: AbortSignal | null },
+): Promise<ProjectResponse> => {
+  const url = `/api/projects`;
+  const request$ = http.post<ProjectResponse>(url, createProjectEndpointRequest);
+  if (options?.signal) {
+    return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, "abort"))));
+  }
+  return lastValueFrom(request$);
+};
+
+export const getCreateProjectMutationKey = () => ["createProject"] as const;
+
+export const getCreateProjectMutationOptions = <
+  TError = HttpValidationProblemDetails | void | ProblemDetails,
+  TContext = unknown,
+>(
+  http: HttpClient,
+  options?: {
+    mutation?: CreateMutationOptions<
+      Awaited<ReturnType<typeof createProject>>,
+      TError,
+      CreateProjectMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+): CreateMutationOptions<
+  Awaited<ReturnType<typeof createProject>>,
+  TError,
+  CreateProjectMutationVariables,
+  TContext
+> => {
+  const mutationKey = getCreateProjectMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createProject>>,
+    CreateProjectMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return createProject(http, data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateProjectMutationResult = NonNullable<Awaited<ReturnType<typeof createProject>>>;
+export type CreateProjectMutationBody = CreateProjectEndpointRequest;
+export type CreateProjectMutationError = HttpValidationProblemDetails | void | ProblemDetails;
+export type CreateProjectMutationVariables = { data: CreateProjectEndpointRequest };
+
+export const injectCreateProject = <
+  TError = HttpValidationProblemDetails | void | ProblemDetails,
+  TContext = unknown,
+>(options?: {
+  mutation?: CreateMutationOptions<
+    Awaited<ReturnType<typeof createProject>>,
+    TError,
+    CreateProjectMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): CreateMutationResult<
+  Awaited<ReturnType<typeof createProject>>,
+  TError,
+  CreateProjectMutationVariables,
+  TContext
+> => {
+  const http = inject(HttpClient);
+  const createProjectMutationOptions = getCreateProjectMutationOptions(http, options);
+
+  return injectMutation(() => createProjectMutationOptions);
+};
+
+export const getProject = (
+  http: HttpClient,
+  projectId: string,
+  options?: { signal?: AbortSignal | null },
+): Promise<ProjectResponse> => {
+  const url = `/api/projects/${projectId}`;
+  const request$ = http.get<ProjectResponse>(url);
+  if (options?.signal) {
+    return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, "abort"))));
+  }
+  return lastValueFrom(request$);
+};
+
+export const getGetProjectQueryKey = (projectId: string) => {
+  return [`/api/projects/${projectId}`] as const;
+};
+
+export const getGetProjectQueryOptions = <
+  TData = Awaited<ReturnType<typeof getProject>>,
+  TError = void,
+>(
+  http: HttpClient,
+  projectId: string,
+  options?: {
+    query?: Partial<CreateQueryOptions<Awaited<ReturnType<typeof getProject>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetProjectQueryKey(projectId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getProject>>> = ({ signal }) =>
+    getProject(http, projectId, { signal, ...fetchOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: projectId !== null && projectId !== undefined,
+    ...queryOptions,
+  } as CreateQueryOptions<Awaited<ReturnType<typeof getProject>>, TError, TData>;
+};
+
+export type GetProjectQueryResult = NonNullable<Awaited<ReturnType<typeof getProject>>>;
+export type GetProjectQueryError = void;
+
+export function injectGetProject<TData = Awaited<ReturnType<typeof getProject>>, TError = void>(
+  projectId: string | (() => string),
+  options?:
+    | {
+        query?: Partial<CreateQueryOptions<Awaited<ReturnType<typeof getProject>>, TError, TData>>;
+        fetch?: RequestInit;
+      }
+    | (() => {
+        query?: Partial<CreateQueryOptions<Awaited<ReturnType<typeof getProject>>, TError, TData>>;
+        fetch?: RequestInit;
+      }),
+): CreateQueryResult<TData, TError> {
+  const http = inject(HttpClient);
+
+  const query = injectQuery(() => {
+    // Resolve params if getter function (for signal reactivity)
+    const _projectId = typeof projectId === "function" ? projectId() : projectId;
+    // Resolve options if getter function (for signal reactivity)
+    const _options = typeof options === "function" ? options() : options;
+    return getGetProjectQueryOptions(http, _projectId, _options);
+  }) as CreateQueryResult<TData, TError>;
+
+  return query;
+}
+
+export const renameProject = (
+  http: HttpClient,
+  projectId: string,
+  renameProjectEndpointRequest: RenameProjectEndpointRequest,
+  options?: { signal?: AbortSignal | null },
+): Promise<ProjectResponse> => {
+  const url = `/api/projects/${projectId}`;
+  const request$ = http.put<ProjectResponse>(url, renameProjectEndpointRequest);
+  if (options?.signal) {
+    return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, "abort"))));
+  }
+  return lastValueFrom(request$);
+};
+
+export const getRenameProjectMutationKey = () => ["renameProject"] as const;
+
+export const getRenameProjectMutationOptions = <
+  TError = HttpValidationProblemDetails | void | ProblemDetails,
+  TContext = unknown,
+>(
+  http: HttpClient,
+  options?: {
+    mutation?: CreateMutationOptions<
+      Awaited<ReturnType<typeof renameProject>>,
+      TError,
+      RenameProjectMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+): CreateMutationOptions<
+  Awaited<ReturnType<typeof renameProject>>,
+  TError,
+  RenameProjectMutationVariables,
+  TContext
+> => {
+  const mutationKey = getRenameProjectMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof renameProject>>,
+    RenameProjectMutationVariables
+  > = (props) => {
+    const { projectId, data } = props ?? {};
+
+    return renameProject(http, projectId, data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RenameProjectMutationResult = NonNullable<Awaited<ReturnType<typeof renameProject>>>;
+export type RenameProjectMutationBody = RenameProjectEndpointRequest;
+export type RenameProjectMutationError = HttpValidationProblemDetails | void | ProblemDetails;
+export type RenameProjectMutationVariables = {
+  projectId: string;
+  data: RenameProjectEndpointRequest;
+};
+
+export const injectRenameProject = <
+  TError = HttpValidationProblemDetails | void | ProblemDetails,
+  TContext = unknown,
+>(options?: {
+  mutation?: CreateMutationOptions<
+    Awaited<ReturnType<typeof renameProject>>,
+    TError,
+    RenameProjectMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): CreateMutationResult<
+  Awaited<ReturnType<typeof renameProject>>,
+  TError,
+  RenameProjectMutationVariables,
+  TContext
+> => {
+  const http = inject(HttpClient);
+  const renameProjectMutationOptions = getRenameProjectMutationOptions(http, options);
+
+  return injectMutation(() => renameProjectMutationOptions);
+};
+
+export const archiveProject = (
+  http: HttpClient,
+  projectId: string,
+  options?: { signal?: AbortSignal | null },
+): Promise<ProjectResponse> => {
+  const url = `/api/projects/${projectId}/archive`;
+  const request$ = http.post<ProjectResponse>(url, undefined);
+  if (options?.signal) {
+    return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, "abort"))));
+  }
+  return lastValueFrom(request$);
+};
+
+export const getArchiveProjectMutationKey = () => ["archiveProject"] as const;
+
+export const getArchiveProjectMutationOptions = <TError = void, TContext = unknown>(
+  http: HttpClient,
+  options?: {
+    mutation?: CreateMutationOptions<
+      Awaited<ReturnType<typeof archiveProject>>,
+      TError,
+      ArchiveProjectMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+): CreateMutationOptions<
+  Awaited<ReturnType<typeof archiveProject>>,
+  TError,
+  ArchiveProjectMutationVariables,
+  TContext
+> => {
+  const mutationKey = getArchiveProjectMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof archiveProject>>,
+    ArchiveProjectMutationVariables
+  > = (props) => {
+    const { projectId } = props ?? {};
+
+    return archiveProject(http, projectId, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ArchiveProjectMutationResult = NonNullable<Awaited<ReturnType<typeof archiveProject>>>;
+
+export type ArchiveProjectMutationError = void;
+export type ArchiveProjectMutationVariables = { projectId: string };
+
+export const injectArchiveProject = <TError = void, TContext = unknown>(options?: {
+  mutation?: CreateMutationOptions<
+    Awaited<ReturnType<typeof archiveProject>>,
+    TError,
+    ArchiveProjectMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): CreateMutationResult<
+  Awaited<ReturnType<typeof archiveProject>>,
+  TError,
+  ArchiveProjectMutationVariables,
+  TContext
+> => {
+  const http = inject(HttpClient);
+  const archiveProjectMutationOptions = getArchiveProjectMutationOptions(http, options);
+
+  return injectMutation(() => archiveProjectMutationOptions);
+};

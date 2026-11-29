@@ -25,6 +25,7 @@ public static class DependencyInjection
             .AddInterceptors(serviceProvider.GetRequiredService<TimestampInterceptor>()));
     services.AddScoped<IUserRepository, UserRepository>();
     services.AddScoped<IProjectRepository, ProjectRepository>();
+    services.AddScoped<ISourceRepository, SourceRepository>();
     services.AddScoped<IPasswordHasher, PasswordHasher>();
 
     return services;

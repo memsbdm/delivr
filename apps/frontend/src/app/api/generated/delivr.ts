@@ -27,6 +27,11 @@ export interface CreateProjectEndpointRequest {
   name: string | null;
 }
 
+export interface CreateSourceEndpointRequest {
+  /** @nullable */
+  name: string | null;
+}
+
 export interface GetMeEndpointResponse {
   id: string;
   fullName: string;
@@ -90,8 +95,39 @@ export interface RenameProjectEndpointRequest {
   name: string | null;
 }
 
+export interface RotateSourceRoutingKeyEndpointRequest {
+  /**
+   * @nullable
+   * @pattern ^-?(?:0|[1-9]\d*)$
+   */
+  overlapHours: number | string | null;
+}
+
+export interface SetSourceEnabledEndpointRequest {
+  enabled: boolean;
+}
+
+export interface SourceResponse {
+  id: string;
+  projectId: string;
+  name: string;
+  routingUrl: string;
+  /** @nullable */
+  previousRoutingUrl: string | null;
+  /** @nullable */
+  previousRoutingKeyExpiresAt: string | null;
+  isEnabled: boolean;
+  isArchived: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type ListProjectsParams = {
   includeArchived?: boolean;
+};
+
+export type ListSourcesParams = {
+  includeArchived: boolean;
 };
 
 type AngularHttpParamValue = string | number | boolean | Array<string | number | boolean>;
@@ -746,4 +782,431 @@ export const injectArchiveProject = <TError = void, TContext = unknown>(options?
   const archiveProjectMutationOptions = getArchiveProjectMutationOptions(http, options);
 
   return injectMutation(() => archiveProjectMutationOptions);
+};
+
+export const listSources = (
+  http: HttpClient,
+  projectId: string,
+  params: ListSourcesParams,
+  options?: { signal?: AbortSignal | null },
+): Promise<SourceResponse[]> => {
+  const httpParams = params
+    ? new HttpParams({ fromObject: filterParams(params, new Set<string>([])) })
+    : undefined;
+  const url = `/api/projects/${projectId}/sources`;
+  const request$ = http.get<SourceResponse[]>(url, { params: httpParams });
+  if (options?.signal) {
+    return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, "abort"))));
+  }
+  return lastValueFrom(request$);
+};
+
+export const getListSourcesQueryKey = (projectId: string, params?: ListSourcesParams) => {
+  return [`/api/projects/${projectId}/sources`, ...(params ? [params] : [])] as const;
+};
+
+export const getListSourcesQueryOptions = <
+  TData = Awaited<ReturnType<typeof listSources>>,
+  TError = void,
+>(
+  http: HttpClient,
+  projectId: string,
+  params: ListSourcesParams,
+  options?: {
+    query?: Partial<CreateQueryOptions<Awaited<ReturnType<typeof listSources>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListSourcesQueryKey(projectId, params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listSources>>> = ({ signal }) =>
+    listSources(http, projectId, params, { signal, ...fetchOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: projectId !== null && projectId !== undefined,
+    ...queryOptions,
+  } as CreateQueryOptions<Awaited<ReturnType<typeof listSources>>, TError, TData>;
+};
+
+export type ListSourcesQueryResult = NonNullable<Awaited<ReturnType<typeof listSources>>>;
+export type ListSourcesQueryError = void;
+
+export function injectListSources<TData = Awaited<ReturnType<typeof listSources>>, TError = void>(
+  projectId: string | (() => string),
+  params: ListSourcesParams | (() => ListSourcesParams),
+  options?:
+    | {
+        query?: Partial<CreateQueryOptions<Awaited<ReturnType<typeof listSources>>, TError, TData>>;
+        fetch?: RequestInit;
+      }
+    | (() => {
+        query?: Partial<CreateQueryOptions<Awaited<ReturnType<typeof listSources>>, TError, TData>>;
+        fetch?: RequestInit;
+      }),
+): CreateQueryResult<TData, TError> {
+  const http = inject(HttpClient);
+
+  const query = injectQuery(() => {
+    // Resolve params if getter function (for signal reactivity)
+    const _projectId = typeof projectId === "function" ? projectId() : projectId;
+    const _params = typeof params === "function" ? params() : params;
+    // Resolve options if getter function (for signal reactivity)
+    const _options = typeof options === "function" ? options() : options;
+    return getListSourcesQueryOptions(http, _projectId, _params, _options);
+  }) as CreateQueryResult<TData, TError>;
+
+  return query;
+}
+
+export const createSource = (
+  http: HttpClient,
+  projectId: string,
+  createSourceEndpointRequest: CreateSourceEndpointRequest,
+  options?: { signal?: AbortSignal | null },
+): Promise<SourceResponse> => {
+  const url = `/api/projects/${projectId}/sources`;
+  const request$ = http.post<SourceResponse>(url, createSourceEndpointRequest);
+  if (options?.signal) {
+    return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, "abort"))));
+  }
+  return lastValueFrom(request$);
+};
+
+export const getCreateSourceMutationKey = () => ["createSource"] as const;
+
+export const getCreateSourceMutationOptions = <
+  TError = HttpValidationProblemDetails | void,
+  TContext = unknown,
+>(
+  http: HttpClient,
+  options?: {
+    mutation?: CreateMutationOptions<
+      Awaited<ReturnType<typeof createSource>>,
+      TError,
+      CreateSourceMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+): CreateMutationOptions<
+  Awaited<ReturnType<typeof createSource>>,
+  TError,
+  CreateSourceMutationVariables,
+  TContext
+> => {
+  const mutationKey = getCreateSourceMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createSource>>,
+    CreateSourceMutationVariables
+  > = (props) => {
+    const { projectId, data } = props ?? {};
+
+    return createSource(http, projectId, data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateSourceMutationResult = NonNullable<Awaited<ReturnType<typeof createSource>>>;
+export type CreateSourceMutationBody = CreateSourceEndpointRequest;
+export type CreateSourceMutationError = HttpValidationProblemDetails | void;
+export type CreateSourceMutationVariables = {
+  projectId: string;
+  data: CreateSourceEndpointRequest;
+};
+
+export const injectCreateSource = <
+  TError = HttpValidationProblemDetails | void,
+  TContext = unknown,
+>(options?: {
+  mutation?: CreateMutationOptions<
+    Awaited<ReturnType<typeof createSource>>,
+    TError,
+    CreateSourceMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): CreateMutationResult<
+  Awaited<ReturnType<typeof createSource>>,
+  TError,
+  CreateSourceMutationVariables,
+  TContext
+> => {
+  const http = inject(HttpClient);
+  const createSourceMutationOptions = getCreateSourceMutationOptions(http, options);
+
+  return injectMutation(() => createSourceMutationOptions);
+};
+
+export const setSourceEnabled = (
+  http: HttpClient,
+  projectId: string,
+  sourceId: string,
+  setSourceEnabledEndpointRequest: SetSourceEnabledEndpointRequest,
+  options?: { signal?: AbortSignal | null },
+): Promise<SourceResponse> => {
+  const url = `/api/projects/${projectId}/sources/${sourceId}/enabled`;
+  const request$ = http.put<SourceResponse>(url, setSourceEnabledEndpointRequest);
+  if (options?.signal) {
+    return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, "abort"))));
+  }
+  return lastValueFrom(request$);
+};
+
+export const getSetSourceEnabledMutationKey = () => ["setSourceEnabled"] as const;
+
+export const getSetSourceEnabledMutationOptions = <
+  TError = void | ProblemDetails,
+  TContext = unknown,
+>(
+  http: HttpClient,
+  options?: {
+    mutation?: CreateMutationOptions<
+      Awaited<ReturnType<typeof setSourceEnabled>>,
+      TError,
+      SetSourceEnabledMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+): CreateMutationOptions<
+  Awaited<ReturnType<typeof setSourceEnabled>>,
+  TError,
+  SetSourceEnabledMutationVariables,
+  TContext
+> => {
+  const mutationKey = getSetSourceEnabledMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof setSourceEnabled>>,
+    SetSourceEnabledMutationVariables
+  > = (props) => {
+    const { projectId, sourceId, data } = props ?? {};
+
+    return setSourceEnabled(http, projectId, sourceId, data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SetSourceEnabledMutationResult = NonNullable<
+  Awaited<ReturnType<typeof setSourceEnabled>>
+>;
+export type SetSourceEnabledMutationBody = SetSourceEnabledEndpointRequest;
+export type SetSourceEnabledMutationError = void | ProblemDetails;
+export type SetSourceEnabledMutationVariables = {
+  projectId: string;
+  sourceId: string;
+  data: SetSourceEnabledEndpointRequest;
+};
+
+export const injectSetSourceEnabled = <
+  TError = void | ProblemDetails,
+  TContext = unknown,
+>(options?: {
+  mutation?: CreateMutationOptions<
+    Awaited<ReturnType<typeof setSourceEnabled>>,
+    TError,
+    SetSourceEnabledMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): CreateMutationResult<
+  Awaited<ReturnType<typeof setSourceEnabled>>,
+  TError,
+  SetSourceEnabledMutationVariables,
+  TContext
+> => {
+  const http = inject(HttpClient);
+  const setSourceEnabledMutationOptions = getSetSourceEnabledMutationOptions(http, options);
+
+  return injectMutation(() => setSourceEnabledMutationOptions);
+};
+
+export const archiveSource = (
+  http: HttpClient,
+  projectId: string,
+  sourceId: string,
+  options?: { signal?: AbortSignal | null },
+): Promise<SourceResponse> => {
+  const url = `/api/projects/${projectId}/sources/${sourceId}`;
+  const request$ = http.delete<SourceResponse>(url);
+  if (options?.signal) {
+    return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, "abort"))));
+  }
+  return lastValueFrom(request$);
+};
+
+export const getArchiveSourceMutationKey = () => ["archiveSource"] as const;
+
+export const getArchiveSourceMutationOptions = <TError = void, TContext = unknown>(
+  http: HttpClient,
+  options?: {
+    mutation?: CreateMutationOptions<
+      Awaited<ReturnType<typeof archiveSource>>,
+      TError,
+      ArchiveSourceMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+): CreateMutationOptions<
+  Awaited<ReturnType<typeof archiveSource>>,
+  TError,
+  ArchiveSourceMutationVariables,
+  TContext
+> => {
+  const mutationKey = getArchiveSourceMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof archiveSource>>,
+    ArchiveSourceMutationVariables
+  > = (props) => {
+    const { projectId, sourceId } = props ?? {};
+
+    return archiveSource(http, projectId, sourceId, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ArchiveSourceMutationResult = NonNullable<Awaited<ReturnType<typeof archiveSource>>>;
+
+export type ArchiveSourceMutationError = void;
+export type ArchiveSourceMutationVariables = { projectId: string; sourceId: string };
+
+export const injectArchiveSource = <TError = void, TContext = unknown>(options?: {
+  mutation?: CreateMutationOptions<
+    Awaited<ReturnType<typeof archiveSource>>,
+    TError,
+    ArchiveSourceMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): CreateMutationResult<
+  Awaited<ReturnType<typeof archiveSource>>,
+  TError,
+  ArchiveSourceMutationVariables,
+  TContext
+> => {
+  const http = inject(HttpClient);
+  const archiveSourceMutationOptions = getArchiveSourceMutationOptions(http, options);
+
+  return injectMutation(() => archiveSourceMutationOptions);
+};
+
+export const rotateSourceRoutingKey = (
+  http: HttpClient,
+  projectId: string,
+  sourceId: string,
+  rotateSourceRoutingKeyEndpointRequest: RotateSourceRoutingKeyEndpointRequest,
+  options?: { signal?: AbortSignal | null },
+): Promise<SourceResponse> => {
+  const url = `/api/projects/${projectId}/sources/${sourceId}/rotate-routing-key`;
+  const request$ = http.post<SourceResponse>(url, rotateSourceRoutingKeyEndpointRequest);
+  if (options?.signal) {
+    return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, "abort"))));
+  }
+  return lastValueFrom(request$);
+};
+
+export const getRotateSourceRoutingKeyMutationKey = () => ["rotateSourceRoutingKey"] as const;
+
+export const getRotateSourceRoutingKeyMutationOptions = <
+  TError = HttpValidationProblemDetails | void | ProblemDetails,
+  TContext = unknown,
+>(
+  http: HttpClient,
+  options?: {
+    mutation?: CreateMutationOptions<
+      Awaited<ReturnType<typeof rotateSourceRoutingKey>>,
+      TError,
+      RotateSourceRoutingKeyMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+): CreateMutationOptions<
+  Awaited<ReturnType<typeof rotateSourceRoutingKey>>,
+  TError,
+  RotateSourceRoutingKeyMutationVariables,
+  TContext
+> => {
+  const mutationKey = getRotateSourceRoutingKeyMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof rotateSourceRoutingKey>>,
+    RotateSourceRoutingKeyMutationVariables
+  > = (props) => {
+    const { projectId, sourceId, data } = props ?? {};
+
+    return rotateSourceRoutingKey(http, projectId, sourceId, data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RotateSourceRoutingKeyMutationResult = NonNullable<
+  Awaited<ReturnType<typeof rotateSourceRoutingKey>>
+>;
+export type RotateSourceRoutingKeyMutationBody = RotateSourceRoutingKeyEndpointRequest;
+export type RotateSourceRoutingKeyMutationError =
+  | HttpValidationProblemDetails
+  | void
+  | ProblemDetails;
+export type RotateSourceRoutingKeyMutationVariables = {
+  projectId: string;
+  sourceId: string;
+  data: RotateSourceRoutingKeyEndpointRequest;
+};
+
+export const injectRotateSourceRoutingKey = <
+  TError = HttpValidationProblemDetails | void | ProblemDetails,
+  TContext = unknown,
+>(options?: {
+  mutation?: CreateMutationOptions<
+    Awaited<ReturnType<typeof rotateSourceRoutingKey>>,
+    TError,
+    RotateSourceRoutingKeyMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): CreateMutationResult<
+  Awaited<ReturnType<typeof rotateSourceRoutingKey>>,
+  TError,
+  RotateSourceRoutingKeyMutationVariables,
+  TContext
+> => {
+  const http = inject(HttpClient);
+  const rotateSourceRoutingKeyMutationOptions = getRotateSourceRoutingKeyMutationOptions(
+    http,
+    options,
+  );
+
+  return injectMutation(() => rotateSourceRoutingKeyMutationOptions);
 };

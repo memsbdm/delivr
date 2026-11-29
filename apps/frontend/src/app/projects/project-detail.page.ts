@@ -4,9 +4,15 @@ import { Component, inject, signal } from "@angular/core";
 import { FormField, form, maxLength, required } from "@angular/forms/signals";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { apiProblemMessage, toApiProblem } from "../api/api-error";
-import { injectGetProject, type ProjectResponse } from "../api/generated/delivr";
+import {
+  injectGetProject,
+  injectListSources,
+  type ProjectResponse,
+  type SourceResponse,
+} from "../api/generated/delivr";
 import { ManagementHeaderComponent } from "../management/management-header.component";
 import { ProjectService, type ProjectProblem } from "./project.service";
+import { SourceService } from "../sources/source.service";
 
 @Component({
   selector: "app-project-detail-page",
@@ -19,11 +25,22 @@ export class ProjectDetailPage {
   private readonly router = inject(Router);
   private readonly document = inject(DOCUMENT);
   private readonly projects = inject(ProjectService);
+  private readonly sources = inject(SourceService);
   protected readonly projectId = this.route.snapshot.paramMap.get("projectId") ?? "";
   protected readonly projectQuery = injectGetProject<ProjectResponse, HttpErrorResponse>(
     this.projectId,
     { query: { retry: false } },
   );
+  protected readonly sourcesQuery = injectListSources<SourceResponse[], HttpErrorResponse>(
+    this.projectId,
+    { includeArchived: false },
+    { query: { retry: false } },
+  );
+  protected readonly sourceModel = signal({ name: "" });
+  protected readonly sourceForm = form(this.sourceModel, (path) => {
+    required(path.name, { message: "Enter a source name." });
+    maxLength(path.name, 100, { message: "Use at most 100 characters." });
+  });
   protected readonly renameModel = signal({ name: "" });
   protected readonly renameForm = form(this.renameModel, (path) => {
     required(path.name, { message: "Enter a project name." });
@@ -33,6 +50,56 @@ export class ProjectDetailPage {
   protected readonly submitting = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly nameError = signal<string | null>(null);
+
+  protected async createSource(): Promise<void> {
+    this.sourceForm.name().markAsTouched();
+    if (this.sourceForm().invalid() || this.submitting()) return;
+    await this.runSourceAction(() => this.sources.create(this.projectId, this.sourceModel().name));
+    if (!this.error()) this.sourceModel.set({ name: "" });
+  }
+
+  protected async toggleSource(source: SourceResponse): Promise<void> {
+    await this.runSourceAction(() =>
+      this.sources.setEnabled(this.projectId, source.id, !source.isEnabled),
+    );
+  }
+
+  protected async rotateSource(source: SourceResponse, immediate: boolean): Promise<void> {
+    const message = immediate
+      ? "Rotate now and revoke the current URL immediately?"
+      : "Rotate now and keep the current URL valid for 24 hours?";
+    if (!this.document.defaultView?.confirm(message)) return;
+    await this.runSourceAction(() =>
+      this.sources.rotate(this.projectId, source.id, immediate ? null : 24),
+    );
+  }
+
+  protected async archiveSource(source: SourceResponse): Promise<void> {
+    if (
+      !this.document.defaultView?.confirm(
+        "Archive this source? It will stop accepting events immediately.",
+      )
+    )
+      return;
+    await this.runSourceAction(() => this.sources.archive(this.projectId, source.id));
+  }
+
+  protected async copyUrl(url: string): Promise<void> {
+    await this.document.defaultView?.navigator.clipboard.writeText(url);
+  }
+
+  private async runSourceAction(
+    operation: () => ReturnType<SourceService["create"]>,
+  ): Promise<void> {
+    this.submitting.set(true);
+    this.error.set(null);
+    try {
+      const result = await operation();
+      if (!result.ok) this.error.set(apiProblemMessage(result.problem));
+    } finally {
+      this.submitting.set(false);
+    }
+  }
 
   protected startEditing(): void {
     const project = this.projectQuery.data();

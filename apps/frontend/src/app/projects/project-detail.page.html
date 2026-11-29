@@ -123,13 +123,134 @@
         </p>
       }
 
-      <div class="mt-12 grid gap-4 sm:grid-cols-2" aria-label="Upcoming project resources">
-        <div class="rounded-ms border border-dashed border-gray-400 p-5 dark:border-gray-600">
-          <h2 class="text-xl font-bold dark:text-off-white">Sources</h2>
-          <p class="mt-1 text-gray-500 dark:text-gray-300">
-            Source management arrives in the next slice.
-          </p>
+      <section
+        class="mt-12 border-t border-gray-200 pt-8 dark:border-gray-600"
+        aria-labelledby="sources-title"
+      >
+        <div class="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h2 id="sources-title" class="text-2xl font-bold dark:text-off-white">Sources</h2>
+            <p class="mt-1 text-gray-500 dark:text-gray-300">
+              Ingress identities and their private webhook URLs.
+            </p>
+          </div>
+          @if (!project.isArchived) {
+            <form
+              class="flex flex-wrap gap-2"
+              (submit)="$event.preventDefault(); createSource()"
+              novalidate
+            >
+              <div>
+                <label for="source-name" class="sr-only">Source name</label>
+                <input
+                  id="source-name"
+                  class="rounded-ms border border-gray-400 bg-off-white px-4 py-3 text-gray-800"
+                  placeholder="Source name"
+                  [formField]="sourceForm.name"
+                />
+              </div>
+              <button
+                type="submit"
+                class="cursor-pointer rounded-ms bg-violet-800 px-4 py-3 font-bold text-off-white disabled:opacity-65"
+                [disabled]="submitting()"
+              >
+                Add source
+              </button>
+            </form>
+          }
         </div>
+        @if (sourceForm.name().touched() && sourceForm.name().invalid()) {
+          <p class="mt-2 text-sm text-red-700 dark:text-red-300">
+            {{ sourceForm.name().errors()[0].message }}
+          </p>
+        }
+        @if (sourcesQuery.isPending()) {
+          <p class="mt-6" role="status">Loading sources…</p>
+        } @else if (sourcesQuery.isError()) {
+          <p class="mt-6 text-red-700 dark:text-red-300" role="alert">
+            Sources could not be loaded.
+          </p>
+        } @else if (sourcesQuery.data(); as sources) {
+          @if (sources.length === 0) {
+            <p
+              class="mt-6 rounded-ms border border-dashed border-gray-400 p-5 text-gray-500 dark:text-gray-300"
+            >
+              No sources yet. Add one to receive a webhook URL.
+            </p>
+          } @else {
+            <ul class="mt-6 grid gap-4" aria-label="Sources">
+              @for (source of sources; track source.id) {
+                <li class="rounded-ms border border-gray-300 p-5 dark:border-gray-600">
+                  <div class="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h3 class="text-lg font-bold dark:text-off-white">{{ source.name }}</h3>
+                      <span
+                        class="text-sm font-bold"
+                        [class]="
+                          source.isEnabled
+                            ? 'text-green-700 dark:text-green-300'
+                            : 'text-gray-500 dark:text-gray-300'
+                        "
+                        >{{ source.isEnabled ? "Enabled" : "Disabled" }}</span
+                      >
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        class="cursor-pointer font-bold underline"
+                        (click)="copyUrl(source.routingUrl)"
+                      >
+                        Copy URL
+                      </button>
+                      <button
+                        type="button"
+                        class="cursor-pointer font-bold underline"
+                        (click)="toggleSource(source)"
+                      >
+                        {{ source.isEnabled ? "Disable" : "Enable" }}
+                      </button>
+                      <button
+                        type="button"
+                        class="cursor-pointer font-bold underline"
+                        (click)="rotateSource(source, false)"
+                      >
+                        Rotate (24h)
+                      </button>
+                      <button
+                        type="button"
+                        class="cursor-pointer font-bold text-red-800 underline dark:text-red-300"
+                        (click)="rotateSource(source, true)"
+                      >
+                        Revoke & rotate
+                      </button>
+                      <button
+                        type="button"
+                        class="cursor-pointer font-bold text-red-800 underline dark:text-red-300"
+                        (click)="archiveSource(source)"
+                      >
+                        Archive
+                      </button>
+                    </div>
+                  </div>
+                  <p
+                    class="mt-3 break-all rounded bg-gray-100 p-3 font-mono text-sm dark:bg-gray-900"
+                  >
+                    {{ source.routingUrl }}
+                  </p>
+                  @if (source.previousRoutingUrl && source.previousRoutingKeyExpiresAt) {
+                    <p class="mt-2 text-sm text-amber-800 dark:text-amber-300">
+                      Previous URL remains valid until
+                      {{ source.previousRoutingKeyExpiresAt | date: "medium" }}.
+                    </p>
+                  }
+                </li>
+              }
+            </ul>
+          }
+        }
+      </section>
+
+      <div class="mt-8" aria-label="Upcoming project resources">
         <div class="rounded-ms border border-dashed border-gray-400 p-5 dark:border-gray-600">
           <h2 class="text-xl font-bold dark:text-off-white">Destinations</h2>
           <p class="mt-1 text-gray-500 dark:text-gray-300">

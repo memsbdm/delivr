@@ -1,5 +1,6 @@
 using Delivr.Application.Features.Auth;
 using Delivr.Application.Features.Projects;
+using Delivr.Application.Features.Sources;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Delivr.Application;
@@ -15,6 +16,11 @@ public static class DependencyInjection
     services.AddScoped<CreateProjectHandler>();
     services.AddScoped<RenameProjectHandler>();
     services.AddScoped<ArchiveProjectHandler>();
+    services.AddScoped<ListSourcesHandler>();
+    services.AddScoped<CreateSourceHandler>();
+    services.AddScoped<SetSourceEnabledHandler>();
+    services.AddScoped<ArchiveSourceHandler>();
+    services.AddScoped<RotateSourceRoutingKeyHandler>();
 
     return services;
   }

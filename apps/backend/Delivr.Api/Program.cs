@@ -3,6 +3,7 @@ using Delivr.Api.Authorization;
 using Delivr.Api.Cli;
 using Delivr.Api.Features.Auth;
 using Delivr.Api.Features.Projects;
+using Delivr.Api.Features.Sources;
 using Delivr.Api.Health;
 using Delivr.Api.Observability;
 using Delivr.Application;
@@ -83,6 +84,7 @@ app.UseAuthorization();
 var api = app.MapGroup("/api");
 api.MapAuthEndpoints();
 api.MapProjectEndpoints();
+api.MapSourceEndpoints();
 
 if (!isOpenApiGeneration)
 {

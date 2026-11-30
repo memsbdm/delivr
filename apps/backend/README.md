@@ -9,7 +9,16 @@ Store the development connection string outside the repository:
 ```bash
 dotnet user-secrets set \
   "ConnectionStrings:Delivr" \
-  "Host=localhost;Port=5432;Database=postgres;Username=postgres;Password=postgres" \
+  "Host=localhost;Port=5432;Database=delivr;Username=delivr;Password=delivr-dev-password" \
+  --project Delivr.Api
+
+dotnet user-secrets set \
+  "SecretEncryption:ActiveKeyVersion" \
+  "v1" \
+  --project Delivr.Api
+dotnet user-secrets set \
+  "SecretEncryption:Keys:v1" \
+  "$(openssl rand -base64 32)" \
   --project Delivr.Api
 ```
 
@@ -34,6 +43,8 @@ docker run --rm -it <delivr-image> create-user
 ```
 
 ASP.NET Core stores its Data Protection key ring in PostgreSQL so seven-day sessions survive container replacement and remain valid across API replicas.
+
+Destination signing secrets use the separately configured versioned AES-256 key ring. To rotate it, retain old entries under `SecretEncryption:Keys`, add a new 32-byte Base64 key, and change `SecretEncryption:ActiveKeyVersion`. Removing an old key makes records encrypted with that version unreadable.
 
 The credentials in `compose.yml` are intended for local development only. Use a secret manager in production.
 

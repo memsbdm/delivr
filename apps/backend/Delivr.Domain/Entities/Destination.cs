@@ -1,0 +1,49 @@
+using Delivr.Domain.ValueObjects;
+
+namespace Delivr.Domain.Entities;
+
+public sealed class Destination : IHasTimestamps
+{
+  public Guid Id { get; set; }
+  public DateTimeOffset CreatedAt { get; set; }
+  public DateTimeOffset UpdatedAt { get; set; }
+  public Guid ProjectId { get; set; }
+  public Project Project { get; set; } = null!;
+  public DestinationName Name { get; private set; } = null!;
+  public DestinationUrl Url { get; private set; } = null!;
+  public byte[] EncryptedSigningSecret { get; private set; } = [];
+  public string EncryptionKeyVersion { get; private set; } = null!;
+  public bool IsEnabled { get; private set; } = true;
+  public DateTimeOffset? ArchivedAt { get; private set; }
+  public bool IsArchived => ArchivedAt.HasValue;
+
+  public Destination(
+      Guid projectId,
+      DestinationName name,
+      DestinationUrl url,
+      byte[] encryptedSigningSecret,
+      string encryptionKeyVersion)
+  {
+    Id = Guid.CreateVersion7();
+    ProjectId = projectId;
+    Name = name;
+    Url = url;
+    EncryptedSigningSecret = encryptedSigningSecret;
+    EncryptionKeyVersion = encryptionKeyVersion;
+  }
+
+  public void Update(DestinationName name, DestinationUrl url)
+  {
+    if (IsArchived) return;
+    Name = name;
+    Url = url;
+  }
+
+  public void Archive(DateTimeOffset archivedAt)
+  {
+    ArchivedAt ??= archivedAt;
+    IsEnabled = false;
+  }
+
+  private Destination() { }
+}

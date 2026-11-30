@@ -6,13 +6,16 @@ import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { apiProblemMessage, toApiProblem } from "../api/api-error";
 import {
   injectGetProject,
+  injectListDestinations,
   injectListSources,
+  type DestinationResponse,
   type ProjectResponse,
   type SourceResponse,
 } from "../api/generated/delivr";
 import { ManagementHeaderComponent } from "../management/management-header.component";
 import { ProjectService, type ProjectProblem } from "./project.service";
 import { SourceService } from "../sources/source.service";
+import { DestinationService, type DestinationProblem } from "../destinations/destination.service";
 
 @Component({
   selector: "app-project-detail-page",
@@ -26,6 +29,7 @@ export class ProjectDetailPage {
   private readonly document = inject(DOCUMENT);
   private readonly projects = inject(ProjectService);
   private readonly sources = inject(SourceService);
+  private readonly destinations = inject(DestinationService);
   protected readonly projectId = this.route.snapshot.paramMap.get("projectId") ?? "";
   protected readonly projectQuery = injectGetProject<ProjectResponse, HttpErrorResponse>(
     this.projectId,
@@ -36,11 +40,26 @@ export class ProjectDetailPage {
     { includeArchived: false },
     { query: { retry: false } },
   );
+  protected readonly destinationsQuery = injectListDestinations<
+    DestinationResponse[],
+    HttpErrorResponse
+  >(this.projectId, { includeArchived: false }, { query: { retry: false } });
   protected readonly sourceModel = signal({ name: "" });
   protected readonly sourceForm = form(this.sourceModel, (path) => {
     required(path.name, { message: "Enter a source name." });
     maxLength(path.name, 100, { message: "Use at most 100 characters." });
   });
+  protected readonly destinationModel = signal({ name: "", url: "" });
+  protected readonly destinationForm = form(this.destinationModel, (path) => {
+    required(path.name, { message: "Enter a destination name." });
+    maxLength(path.name, 100, { message: "Use at most 100 characters." });
+    required(path.url, { message: "Enter an HTTPS URL." });
+    maxLength(path.url, 2048, { message: "Use at most 2048 characters." });
+  });
+  protected readonly editingDestinationId = signal<string | null>(null);
+  protected readonly destinationNameError = signal<string | null>(null);
+  protected readonly destinationUrlError = signal<string | null>(null);
+  protected readonly createdSigningSecret = signal<string | null>(null);
   protected readonly renameModel = signal({ name: "" });
   protected readonly renameForm = form(this.renameModel, (path) => {
     required(path.name, { message: "Enter a project name." });
@@ -86,6 +105,81 @@ export class ProjectDetailPage {
 
   protected async copyUrl(url: string): Promise<void> {
     await this.document.defaultView?.navigator.clipboard.writeText(url);
+  }
+
+  protected startEditingDestination(destination: DestinationResponse): void {
+    this.destinationModel.set({ name: destination.name, url: destination.url });
+    this.editingDestinationId.set(destination.id);
+    this.clearDestinationErrors();
+  }
+
+  protected cancelDestinationForm(): void {
+    this.destinationModel.set({ name: "", url: "" });
+    this.editingDestinationId.set(null);
+    this.clearDestinationErrors();
+  }
+
+  protected async saveDestination(): Promise<void> {
+    this.destinationForm.name().markAsTouched();
+    this.destinationForm.url().markAsTouched();
+    if (this.destinationForm().invalid() || this.submitting()) return;
+    this.submitting.set(true);
+    this.clearDestinationErrors();
+    const model = this.destinationModel();
+    try {
+      const destinationId = this.editingDestinationId();
+      if (destinationId) {
+        const result = await this.destinations.update(
+          this.projectId,
+          destinationId,
+          model.name,
+          model.url,
+        );
+        if (!result.ok) return this.showDestinationProblem(result.problem);
+      } else {
+        const result = await this.destinations.create(this.projectId, model.name, model.url);
+        if (!result.ok) return this.showDestinationProblem(result.problem);
+        this.createdSigningSecret.set(result.destination.signingSecret);
+      }
+      this.cancelDestinationForm();
+    } finally {
+      this.submitting.set(false);
+    }
+  }
+
+  protected async archiveDestination(destination: DestinationResponse): Promise<void> {
+    if (
+      !this.document.defaultView?.confirm(
+        "Archive this destination? It will no longer be available for new routes.",
+      )
+    )
+      return;
+    this.submitting.set(true);
+    this.clearDestinationErrors();
+    try {
+      const result = await this.destinations.archive(this.projectId, destination.id);
+      if (!result.ok) this.showDestinationProblem(result.problem);
+    } finally {
+      this.submitting.set(false);
+    }
+  }
+
+  protected async copySigningSecret(): Promise<void> {
+    const secret = this.createdSigningSecret();
+    if (secret) await this.document.defaultView?.navigator.clipboard.writeText(secret);
+  }
+
+  private clearDestinationErrors(): void {
+    this.error.set(null);
+    this.destinationNameError.set(null);
+    this.destinationUrlError.set(null);
+  }
+
+  private showDestinationProblem(problem: DestinationProblem): void {
+    if (problem.kind === "validation") {
+      this.destinationNameError.set(problem.fields.name ?? null);
+      this.destinationUrlError.set(problem.fields.url ?? null);
+    } else this.error.set(apiProblemMessage(problem));
   }
 
   private async runSourceAction(

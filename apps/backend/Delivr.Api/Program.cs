@@ -2,6 +2,7 @@ using System.Reflection;
 using Delivr.Api.Authorization;
 using Delivr.Api.Cli;
 using Delivr.Api.Features.Auth;
+using Delivr.Api.Features.Destinations;
 using Delivr.Api.Features.Projects;
 using Delivr.Api.Features.Sources;
 using Delivr.Api.Health;
@@ -83,6 +84,7 @@ app.UseAuthorization();
 
 var api = app.MapGroup("/api");
 api.MapAuthEndpoints();
+api.MapDestinationEndpoints();
 api.MapProjectEndpoints();
 api.MapSourceEndpoints();
 

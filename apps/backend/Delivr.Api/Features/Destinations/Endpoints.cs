@@ -1,0 +1,17 @@
+namespace Delivr.Api.Features.Destinations;
+
+public static class Endpoints
+{
+  public static RouteGroupBuilder MapDestinationEndpoints(this IEndpointRouteBuilder endpoints)
+  {
+    var destinations = endpoints.MapGroup("/projects/{projectId:guid}/destinations")
+        .WithTags("Destinations")
+        .RequireAuthorization();
+    destinations.MapListDestinationsEndpoint();
+    destinations.MapGetDestinationEndpoint();
+    destinations.MapCreateDestinationEndpoint();
+    destinations.MapUpdateDestinationEndpoint();
+    destinations.MapArchiveDestinationEndpoint();
+    return destinations;
+  }
+}

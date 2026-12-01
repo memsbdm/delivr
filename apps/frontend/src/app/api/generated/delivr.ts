@@ -46,6 +46,11 @@ export interface CreateProjectEndpointRequest {
   name: string | null;
 }
 
+export interface CreateRouteEndpointRequest {
+  sourceId: string;
+  destinationId: string;
+}
+
 export interface CreateSourceEndpointRequest {
   /** @nullable */
   name: string | null;
@@ -131,6 +136,14 @@ export interface RotateSourceRoutingKeyEndpointRequest {
    * @pattern ^-?(?:0|[1-9]\d*)$
    */
   overlapHours: number | string | null;
+}
+
+export interface RouteResponse {
+  id: string;
+  projectId: string;
+  sourceId: string;
+  destinationId: string;
+  createdAt: string;
 }
 
 export interface SetSourceEnabledEndpointRequest {
@@ -432,6 +445,231 @@ export function injectGetMe<TData = Awaited<ReturnType<typeof getMe>>, TError = 
 
   return query;
 }
+
+export const listRoutes = (
+  http: HttpClient,
+  projectId: string,
+  options?: { signal?: AbortSignal | null },
+): Promise<RouteResponse[]> => {
+  const url = `/api/projects/${projectId}/routes`;
+  const request$ = http.get<RouteResponse[]>(url);
+  if (options?.signal) {
+    return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, "abort"))));
+  }
+  return lastValueFrom(request$);
+};
+
+export const getListRoutesQueryKey = (projectId: string) => {
+  return [`/api/projects/${projectId}/routes`] as const;
+};
+
+export const getListRoutesQueryOptions = <
+  TData = Awaited<ReturnType<typeof listRoutes>>,
+  TError = void,
+>(
+  http: HttpClient,
+  projectId: string,
+  options?: {
+    query?: Partial<CreateQueryOptions<Awaited<ReturnType<typeof listRoutes>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListRoutesQueryKey(projectId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listRoutes>>> = ({ signal }) =>
+    listRoutes(http, projectId, { signal, ...fetchOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: projectId !== null && projectId !== undefined,
+    ...queryOptions,
+  } as CreateQueryOptions<Awaited<ReturnType<typeof listRoutes>>, TError, TData>;
+};
+
+export type ListRoutesQueryResult = NonNullable<Awaited<ReturnType<typeof listRoutes>>>;
+export type ListRoutesQueryError = void;
+
+export function injectListRoutes<TData = Awaited<ReturnType<typeof listRoutes>>, TError = void>(
+  projectId: string | (() => string),
+  options?:
+    | {
+        query?: Partial<CreateQueryOptions<Awaited<ReturnType<typeof listRoutes>>, TError, TData>>;
+        fetch?: RequestInit;
+      }
+    | (() => {
+        query?: Partial<CreateQueryOptions<Awaited<ReturnType<typeof listRoutes>>, TError, TData>>;
+        fetch?: RequestInit;
+      }),
+): CreateQueryResult<TData, TError> {
+  const http = inject(HttpClient);
+
+  const query = injectQuery(() => {
+    // Resolve params if getter function (for signal reactivity)
+    const _projectId = typeof projectId === "function" ? projectId() : projectId;
+    // Resolve options if getter function (for signal reactivity)
+    const _options = typeof options === "function" ? options() : options;
+    return getListRoutesQueryOptions(http, _projectId, _options);
+  }) as CreateQueryResult<TData, TError>;
+
+  return query;
+}
+
+export const createRoute = (
+  http: HttpClient,
+  projectId: string,
+  createRouteEndpointRequest: CreateRouteEndpointRequest,
+  options?: { signal?: AbortSignal | null },
+): Promise<RouteResponse> => {
+  const url = `/api/projects/${projectId}/routes`;
+  const request$ = http.post<RouteResponse>(url, createRouteEndpointRequest);
+  if (options?.signal) {
+    return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, "abort"))));
+  }
+  return lastValueFrom(request$);
+};
+
+export const getCreateRouteMutationKey = () => ["createRoute"] as const;
+
+export const getCreateRouteMutationOptions = <TError = void | ProblemDetails, TContext = unknown>(
+  http: HttpClient,
+  options?: {
+    mutation?: CreateMutationOptions<
+      Awaited<ReturnType<typeof createRoute>>,
+      TError,
+      CreateRouteMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+): CreateMutationOptions<
+  Awaited<ReturnType<typeof createRoute>>,
+  TError,
+  CreateRouteMutationVariables,
+  TContext
+> => {
+  const mutationKey = getCreateRouteMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createRoute>>,
+    CreateRouteMutationVariables
+  > = (props) => {
+    const { projectId, data } = props ?? {};
+
+    return createRoute(http, projectId, data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateRouteMutationResult = NonNullable<Awaited<ReturnType<typeof createRoute>>>;
+export type CreateRouteMutationBody = CreateRouteEndpointRequest;
+export type CreateRouteMutationError = void | ProblemDetails;
+export type CreateRouteMutationVariables = { projectId: string; data: CreateRouteEndpointRequest };
+
+export const injectCreateRoute = <TError = void | ProblemDetails, TContext = unknown>(options?: {
+  mutation?: CreateMutationOptions<
+    Awaited<ReturnType<typeof createRoute>>,
+    TError,
+    CreateRouteMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): CreateMutationResult<
+  Awaited<ReturnType<typeof createRoute>>,
+  TError,
+  CreateRouteMutationVariables,
+  TContext
+> => {
+  const http = inject(HttpClient);
+  const createRouteMutationOptions = getCreateRouteMutationOptions(http, options);
+
+  return injectMutation(() => createRouteMutationOptions);
+};
+
+export const removeRoute = (
+  http: HttpClient,
+  projectId: string,
+  routeId: string,
+  options?: { signal?: AbortSignal | null },
+): Promise<void> => {
+  const url = `/api/projects/${projectId}/routes/${routeId}`;
+  const request$ = http.delete<void>(url);
+  if (options?.signal) {
+    return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, "abort"))));
+  }
+  return lastValueFrom(request$);
+};
+
+export const getRemoveRouteMutationKey = () => ["removeRoute"] as const;
+
+export const getRemoveRouteMutationOptions = <TError = void, TContext = unknown>(
+  http: HttpClient,
+  options?: {
+    mutation?: CreateMutationOptions<
+      Awaited<ReturnType<typeof removeRoute>>,
+      TError,
+      RemoveRouteMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+): CreateMutationOptions<
+  Awaited<ReturnType<typeof removeRoute>>,
+  TError,
+  RemoveRouteMutationVariables,
+  TContext
+> => {
+  const mutationKey = getRemoveRouteMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof removeRoute>>,
+    RemoveRouteMutationVariables
+  > = (props) => {
+    const { projectId, routeId } = props ?? {};
+
+    return removeRoute(http, projectId, routeId, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RemoveRouteMutationResult = NonNullable<Awaited<ReturnType<typeof removeRoute>>>;
+
+export type RemoveRouteMutationError = void;
+export type RemoveRouteMutationVariables = { projectId: string; routeId: string };
+
+export const injectRemoveRoute = <TError = void, TContext = unknown>(options?: {
+  mutation?: CreateMutationOptions<
+    Awaited<ReturnType<typeof removeRoute>>,
+    TError,
+    RemoveRouteMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): CreateMutationResult<
+  Awaited<ReturnType<typeof removeRoute>>,
+  TError,
+  RemoveRouteMutationVariables,
+  TContext
+> => {
+  const http = inject(HttpClient);
+  const removeRouteMutationOptions = getRemoveRouteMutationOptions(http, options);
+
+  return injectMutation(() => removeRouteMutationOptions);
+};
 
 export const listDestinations = (
   http: HttpClient,

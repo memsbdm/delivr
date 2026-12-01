@@ -1,0 +1,94 @@
+<section
+  class="mt-12 border-t border-gray-200 pt-8 dark:border-gray-600"
+  aria-labelledby="routes-title"
+>
+  <h2 id="routes-title" class="text-2xl font-bold dark:text-off-white">Routes</h2>
+  <p class="mt-1 text-gray-500 dark:text-gray-300">
+    Connect a source to each destination that should receive its future events.
+  </p>
+
+  @if (!projectArchived()) {
+    <form
+      class="mt-6 grid gap-3 rounded-ms border border-gray-300 p-5 sm:grid-cols-[1fr_1fr_auto] dark:border-gray-600"
+      (submit)="$event.preventDefault(); create()"
+    >
+      <div class="grid gap-1">
+        <label for="route-source" class="font-bold">Source</label>
+        <select
+          id="route-source"
+          class="rounded-ms border border-gray-400 bg-off-white px-4 py-3 text-gray-800"
+          [value]="sourceId()"
+          (change)="selectSource($event)"
+        >
+          <option value="">Choose a source</option>
+          @for (source of sourcesQuery.data() ?? []; track source.id) {
+            <option [value]="source.id">{{ source.name }}</option>
+          }
+        </select>
+      </div>
+      <div class="grid gap-1">
+        <label for="route-destination" class="font-bold">Destination</label>
+        <select
+          id="route-destination"
+          class="rounded-ms border border-gray-400 bg-off-white px-4 py-3 text-gray-800"
+          [value]="destinationId()"
+          (change)="selectDestination($event)"
+        >
+          <option value="">Choose a destination</option>
+          @for (destination of destinationsQuery.data() ?? []; track destination.id) {
+            <option [value]="destination.id">{{ destination.name }}</option>
+          }
+        </select>
+      </div>
+      <button
+        type="submit"
+        class="self-end rounded-ms bg-violet-800 px-4 py-3 font-bold text-off-white disabled:opacity-65"
+        [disabled]="!canCreate()"
+      >
+        Add route
+      </button>
+    </form>
+  }
+  @if (error()) {
+    <p class="mt-6 border-l-4 border-red-700 bg-red-100 p-4 text-red-800" role="alert">
+      {{ error() }}
+    </p>
+  }
+  @if (routesQuery.isPending()) {
+    <p class="mt-6" role="status">Loading routes…</p>
+  } @else if (routesQuery.isError()) {
+    <p class="mt-6 text-red-700 dark:text-red-300" role="alert">Routes could not be loaded.</p>
+  } @else if (routesQuery.data(); as routes) {
+    @if (routes.length === 0) {
+      <p
+        class="mt-6 rounded-ms border border-dashed border-gray-400 p-5 text-gray-500 dark:text-gray-300"
+      >
+        No routes yet. Connect a source and destination to start fan-out.
+      </p>
+    } @else {
+      <ul class="mt-6 grid gap-4" aria-label="Routes">
+        @for (route of routes; track route.id) {
+          <li
+            class="flex flex-wrap items-center justify-between gap-3 rounded-ms border border-gray-300 p-5 dark:border-gray-600"
+          >
+            <p>
+              <strong>{{ sourceName(route.sourceId) }}</strong> <span aria-hidden="true">→</span>
+              <span class="sr-only">delivers to</span>
+              <strong>{{ destinationName(route.destinationId) }}</strong>
+            </p>
+            @if (!projectArchived()) {
+              <button
+                type="button"
+                class="font-bold text-red-800 underline dark:text-red-300"
+                (click)="remove(route)"
+                [disabled]="submitting()"
+              >
+                Remove
+              </button>
+            }
+          </li>
+        }
+      </ul>
+    }
+  }
+</section>

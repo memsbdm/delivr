@@ -14,6 +14,7 @@ import { ProjectDestinationsComponent } from "../destinations/project-destinatio
 import { ManagementHeaderComponent } from "../management/management-header.component";
 import { ProjectService, type ProjectProblem } from "./project.service";
 import { SourceService } from "../sources/source.service";
+import { ProjectRoutesComponent } from "../routes/project-routes.component";
 
 @Component({
   selector: "app-project-detail-page",
@@ -23,6 +24,7 @@ import { SourceService } from "../sources/source.service";
     RouterLink,
     ManagementHeaderComponent,
     ProjectDestinationsComponent,
+    ProjectRoutesComponent,
   ],
   templateUrl: "./project-detail.page.html",
   host: { class: "block min-h-dvh bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-off-white" },

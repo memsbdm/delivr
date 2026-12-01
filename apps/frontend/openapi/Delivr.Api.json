@@ -7,7 +7,9 @@
   "paths": {
     "/api/login": {
       "post": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "Login",
         "requestBody": {
           "content": {
@@ -41,7 +43,9 @@
     },
     "/api/logout": {
       "post": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "Logout",
         "responses": {
           "204": {
@@ -55,7 +59,9 @@
     },
     "/api/me": {
       "get": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "operationId": "GetMe",
         "responses": {
           "200": {
@@ -74,9 +80,145 @@
         }
       }
     },
+    "/api/projects/{projectId}/routes": {
+      "get": {
+        "tags": [
+          "ListRoutesEndpoint"
+        ],
+        "operationId": "ListRoutes",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RouteResponse"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "CreateRouteEndpoint"
+        ],
+        "operationId": "CreateRoute",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRouteEndpointRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RouteResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/routes/{routeId}": {
+      "delete": {
+        "tags": [
+          "RemoveRouteEndpoint"
+        ],
+        "operationId": "RemoveRoute",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "routeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        }
+      }
+    },
     "/api/projects/{projectId}/destinations": {
       "get": {
-        "tags": ["Destinations"],
+        "tags": [
+          "Destinations"
+        ],
         "operationId": "ListDestinations",
         "parameters": [
           {
@@ -120,7 +262,9 @@
         }
       },
       "post": {
-        "tags": ["Destinations"],
+        "tags": [
+          "Destinations"
+        ],
         "operationId": "CreateDestination",
         "parameters": [
           {
@@ -175,7 +319,9 @@
     },
     "/api/projects/{projectId}/destinations/{destinationId}": {
       "get": {
-        "tags": ["Destinations"],
+        "tags": [
+          "Destinations"
+        ],
         "operationId": "GetDestination",
         "parameters": [
           {
@@ -217,7 +363,9 @@
         }
       },
       "put": {
-        "tags": ["Destinations"],
+        "tags": [
+          "Destinations"
+        ],
         "operationId": "UpdateDestination",
         "parameters": [
           {
@@ -289,7 +437,9 @@
         }
       },
       "delete": {
-        "tags": ["Destinations"],
+        "tags": [
+          "Destinations"
+        ],
         "operationId": "ArchiveDestination",
         "parameters": [
           {
@@ -333,7 +483,9 @@
     },
     "/api/projects": {
       "get": {
-        "tags": ["Projects"],
+        "tags": [
+          "Projects"
+        ],
         "operationId": "ListProjects",
         "parameters": [
           {
@@ -365,7 +517,9 @@
         }
       },
       "post": {
-        "tags": ["Projects"],
+        "tags": [
+          "Projects"
+        ],
         "operationId": "CreateProject",
         "requestBody": {
           "content": {
@@ -416,7 +570,9 @@
     },
     "/api/projects/{projectId}": {
       "get": {
-        "tags": ["Projects"],
+        "tags": [
+          "Projects"
+        ],
         "operationId": "GetProject",
         "parameters": [
           {
@@ -449,7 +605,9 @@
         }
       },
       "put": {
-        "tags": ["Projects"],
+        "tags": [
+          "Projects"
+        ],
         "operationId": "RenameProject",
         "parameters": [
           {
@@ -514,7 +672,9 @@
     },
     "/api/projects/{projectId}/archive": {
       "post": {
-        "tags": ["Projects"],
+        "tags": [
+          "Projects"
+        ],
         "operationId": "ArchiveProject",
         "parameters": [
           {
@@ -549,7 +709,9 @@
     },
     "/api/projects/{projectId}/sources": {
       "get": {
-        "tags": ["Sources"],
+        "tags": [
+          "Sources"
+        ],
         "operationId": "ListSources",
         "parameters": [
           {
@@ -593,7 +755,9 @@
         }
       },
       "post": {
-        "tags": ["Sources"],
+        "tags": [
+          "Sources"
+        ],
         "operationId": "CreateSource",
         "parameters": [
           {
@@ -648,7 +812,9 @@
     },
     "/api/projects/{projectId}/sources/{sourceId}/enabled": {
       "put": {
-        "tags": ["Sources"],
+        "tags": [
+          "Sources"
+        ],
         "operationId": "SetSourceEnabled",
         "parameters": [
           {
@@ -712,7 +878,9 @@
     },
     "/api/projects/{projectId}/sources/{sourceId}": {
       "delete": {
-        "tags": ["Sources"],
+        "tags": [
+          "Sources"
+        ],
         "operationId": "ArchiveSource",
         "parameters": [
           {
@@ -756,7 +924,9 @@
     },
     "/api/projects/{projectId}/sources/{sourceId}/rotate-routing-key": {
       "post": {
-        "tags": ["Sources"],
+        "tags": [
+          "Sources"
+        ],
         "operationId": "RotateSourceRoutingKey",
         "parameters": [
           {
@@ -832,14 +1002,23 @@
   "components": {
     "schemas": {
       "CreateDestinationEndpointRequest": {
-        "required": ["name", "url"],
+        "required": [
+          "name",
+          "url"
+        ],
         "type": "object",
         "properties": {
           "name": {
-            "type": ["null", "string"]
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "url": {
-            "type": ["null", "string"]
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -891,20 +1070,47 @@
         }
       },
       "CreateProjectEndpointRequest": {
-        "required": ["name"],
+        "required": [
+          "name"
+        ],
         "type": "object",
         "properties": {
           "name": {
-            "type": ["null", "string"]
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "CreateRouteEndpointRequest": {
+        "required": [
+          "sourceId",
+          "destinationId"
+        ],
+        "type": "object",
+        "properties": {
+          "sourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "destinationId": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
       "CreateSourceEndpointRequest": {
-        "required": ["name"],
+        "required": [
+          "name"
+        ],
         "type": "object",
         "properties": {
           "name": {
-            "type": ["null", "string"]
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -952,7 +1158,11 @@
         }
       },
       "GetMeEndpointResponse": {
-        "required": ["id", "fullName", "email"],
+        "required": [
+          "id",
+          "fullName",
+          "email"
+        ],
         "type": "object",
         "properties": {
           "id": {
@@ -971,21 +1181,37 @@
         "type": "object",
         "properties": {
           "type": {
-            "type": ["null", "string"]
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "title": {
-            "type": ["null", "string"]
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "status": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": ["null", "integer", "string"],
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
             "format": "int32"
           },
           "detail": {
-            "type": ["null", "string"]
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "instance": {
-            "type": ["null", "string"]
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "errors": {
             "type": "object",
@@ -999,14 +1225,23 @@
         }
       },
       "LoginEndpointRequest": {
-        "required": ["email", "password"],
+        "required": [
+          "email",
+          "password"
+        ],
         "type": "object",
         "properties": {
           "email": {
-            "type": ["null", "string"]
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "password": {
-            "type": ["null", "string"]
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -1014,26 +1249,49 @@
         "type": "object",
         "properties": {
           "type": {
-            "type": ["null", "string"]
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "title": {
-            "type": ["null", "string"]
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "status": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": ["null", "integer", "string"],
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
             "format": "int32"
           },
           "detail": {
-            "type": ["null", "string"]
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "instance": {
-            "type": ["null", "string"]
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
       "ProjectResponse": {
-        "required": ["id", "name", "isArchived", "archivedAt", "createdAt", "updatedAt"],
+        "required": [
+          "id",
+          "name",
+          "isArchived",
+          "archivedAt",
+          "createdAt",
+          "updatedAt"
+        ],
         "type": "object",
         "properties": {
           "id": {
@@ -1047,7 +1305,10 @@
             "type": "boolean"
           },
           "archivedAt": {
-            "type": ["null", "string"],
+            "type": [
+              "null",
+              "string"
+            ],
             "format": "date-time"
           },
           "createdAt": {
@@ -1061,27 +1322,72 @@
         }
       },
       "RenameProjectEndpointRequest": {
-        "required": ["name"],
+        "required": [
+          "name"
+        ],
         "type": "object",
         "properties": {
           "name": {
-            "type": ["null", "string"]
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
       "RotateSourceRoutingKeyEndpointRequest": {
-        "required": ["overlapHours"],
+        "required": [
+          "overlapHours"
+        ],
         "type": "object",
         "properties": {
           "overlapHours": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": ["null", "integer", "string"],
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
             "format": "int32"
           }
         }
       },
+      "RouteResponse": {
+        "required": [
+          "id",
+          "projectId",
+          "sourceId",
+          "destinationId",
+          "createdAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "destinationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "SetSourceEnabledEndpointRequest": {
-        "required": ["enabled"],
+        "required": [
+          "enabled"
+        ],
         "type": "object",
         "properties": {
           "enabled": {
@@ -1119,10 +1425,16 @@
             "type": "string"
           },
           "previousRoutingUrl": {
-            "type": ["null", "string"]
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "previousRoutingKeyExpiresAt": {
-            "type": ["null", "string"],
+            "type": [
+              "null",
+              "string"
+            ],
             "format": "date-time"
           },
           "isEnabled": {
@@ -1142,14 +1454,23 @@
         }
       },
       "UpdateDestinationEndpointRequest": {
-        "required": ["name", "url"],
+        "required": [
+          "name",
+          "url"
+        ],
         "type": "object",
         "properties": {
           "name": {
-            "type": ["null", "string"]
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "url": {
-            "type": ["null", "string"]
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       }
@@ -1158,6 +1479,15 @@
   "tags": [
     {
       "name": "Auth"
+    },
+    {
+      "name": "ListRoutesEndpoint"
+    },
+    {
+      "name": "CreateRouteEndpoint"
+    },
+    {
+      "name": "RemoveRouteEndpoint"
     },
     {
       "name": "Destinations"

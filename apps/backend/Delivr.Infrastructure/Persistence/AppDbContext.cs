@@ -10,6 +10,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
   public DbSet<Destination> Destinations => Set<Destination>();
   public DbSet<Organization> Organizations => Set<Organization>();
   public DbSet<Project> Projects => Set<Project>();
+  public DbSet<Route> Routes => Set<Route>();
   public DbSet<Source> Sources => Set<Source>();
   public DbSet<User> Users => Set<User>();
   protected override void OnModelCreating(ModelBuilder modelBuilder)

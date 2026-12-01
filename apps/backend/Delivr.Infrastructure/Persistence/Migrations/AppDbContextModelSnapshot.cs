@@ -125,6 +125,37 @@ namespace Delivr.Infrastructure.Persistence.Migrations
                     b.ToTable("Projects");
                 });
 
+            modelBuilder.Entity("Delivr.Domain.Entities.Route", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DestinationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("SourceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectId", "DestinationId");
+
+                    b.HasIndex("ProjectId", "SourceId", "DestinationId")
+                        .IsUnique();
+
+                    b.ToTable("Routes");
+                });
+
             modelBuilder.Entity("Delivr.Domain.Entities.Source", b =>
                 {
                     b.Property<Guid>("Id")
@@ -242,6 +273,35 @@ namespace Delivr.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Organization");
+                });
+
+            modelBuilder.Entity("Delivr.Domain.Entities.Route", b =>
+                {
+                    b.HasOne("Delivr.Domain.Entities.Project", "Project")
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Delivr.Domain.Entities.Destination", "Destination")
+                        .WithMany()
+                        .HasForeignKey("ProjectId", "DestinationId")
+                        .HasPrincipalKey("ProjectId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Delivr.Domain.Entities.Source", "Source")
+                        .WithMany()
+                        .HasForeignKey("ProjectId", "SourceId")
+                        .HasPrincipalKey("ProjectId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Destination");
+
+                    b.Navigation("Project");
+
+                    b.Navigation("Source");
                 });
 
             modelBuilder.Entity("Delivr.Domain.Entities.Source", b =>

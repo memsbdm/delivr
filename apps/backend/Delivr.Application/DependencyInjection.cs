@@ -1,6 +1,7 @@
 using Delivr.Application.Features.Auth;
 using Delivr.Application.Features.Destinations;
 using Delivr.Application.Features.Projects;
+using Delivr.Application.Features.Routes;
 using Delivr.Application.Features.Sources;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -27,6 +28,9 @@ public static class DependencyInjection
     services.AddScoped<CreateDestinationHandler>();
     services.AddScoped<UpdateDestinationHandler>();
     services.AddScoped<ArchiveDestinationHandler>();
+    services.AddScoped<ListRoutesHandler>();
+    services.AddScoped<CreateRouteHandler>();
+    services.AddScoped<RemoveRouteHandler>();
 
     return services;
   }

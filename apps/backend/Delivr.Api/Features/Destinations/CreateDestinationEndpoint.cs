@@ -7,31 +7,18 @@ public static class CreateDestinationEndpoint
 {
   public sealed record Request(string? Name, string? Url);
 
-  public sealed record Response(
-      Guid Id,
-      Guid ProjectId,
-      string Name,
-      string Url,
-      bool IsEnabled,
-      bool IsArchived,
-      DateTimeOffset CreatedAt,
-      DateTimeOffset UpdatedAt,
-      string SigningSecret)
+  public sealed record Response : DestinationResponse
   {
+    public required string SigningSecret { get; init; }
+
+    private Response(DestinationResponse destination)
+        : base(destination) { }
+
     public static Response From(CreatedDestination created)
-    {
-      var destination = created.Destination;
-      return new(
-          destination.Id,
-          destination.ProjectId,
-          destination.Name.Value,
-          destination.Url.Value,
-          destination.IsEnabled,
-          destination.IsArchived,
-          destination.CreatedAt,
-          destination.UpdatedAt,
-          created.SigningSecret);
-    }
+      => new(DestinationResponse.From(created.Destination))
+      {
+        SigningSecret = created.SigningSecret,
+      };
   }
 
   public static RouteHandlerBuilder MapCreateDestinationEndpoint(this IEndpointRouteBuilder endpoints) =>

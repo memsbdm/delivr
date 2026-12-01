@@ -1,16 +1,17 @@
+using System.Text.Json.Serialization;
 using Delivr.Domain.Entities;
 
 namespace Delivr.Api.Features.Destinations;
 
-public sealed record DestinationResponse(
-    Guid Id,
-    Guid ProjectId,
-    string Name,
-    string Url,
-    bool IsEnabled,
-    bool IsArchived,
-    DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt)
+public record DestinationResponse(
+    [property: JsonRequired] Guid Id,
+    [property: JsonRequired] Guid ProjectId,
+    [property: JsonRequired] string Name,
+    [property: JsonRequired] string Url,
+    [property: JsonRequired] bool IsEnabled,
+    [property: JsonRequired] bool IsArchived,
+    [property: JsonRequired] DateTimeOffset CreatedAt,
+    [property: JsonRequired] DateTimeOffset UpdatedAt)
 {
   public static DestinationResponse From(Destination destination) =>
       new(

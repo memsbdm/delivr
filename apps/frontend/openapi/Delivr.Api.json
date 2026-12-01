@@ -845,6 +845,7 @@
       },
       "CreateDestinationEndpointResponse": {
         "required": [
+          "signingSecret",
           "id",
           "projectId",
           "name",
@@ -852,11 +853,13 @@
           "isEnabled",
           "isArchived",
           "createdAt",
-          "updatedAt",
-          "signingSecret"
+          "updatedAt"
         ],
         "type": "object",
         "properties": {
+          "signingSecret": {
+            "type": "string"
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -884,9 +887,6 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
-          },
-          "signingSecret": {
-            "type": "string"
           }
         }
       },

@@ -30,6 +30,7 @@ export interface CreateDestinationEndpointRequest {
 }
 
 export interface CreateDestinationEndpointResponse {
+  signingSecret: string;
   id: string;
   projectId: string;
   name: string;
@@ -38,7 +39,6 @@ export interface CreateDestinationEndpointResponse {
   isArchived: boolean;
   createdAt: string;
   updatedAt: string;
-  signingSecret: string;
 }
 
 export interface CreateProjectEndpointRequest {

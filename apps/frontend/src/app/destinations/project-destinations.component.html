@@ -1,0 +1,170 @@
+<section
+  class="mt-12 border-t border-gray-200 pt-8 dark:border-gray-600"
+  aria-labelledby="destinations-title"
+>
+  <h2 id="destinations-title" class="text-2xl font-bold dark:text-off-white">Destinations</h2>
+  <p class="mt-1 text-gray-500 dark:text-gray-300">
+    Public HTTPS receivers for this project's future deliveries.
+  </p>
+
+  @if (createdSigningSecret(); as signingSecret) {
+    <div
+      class="mt-6 border-l-4 border-amber-600 bg-amber-100 p-5 text-amber-950 dark:bg-amber-950 dark:text-amber-100"
+      role="status"
+    >
+      <h3 class="font-bold">Save this signing secret now</h3>
+      <p class="mt-1">It is shown only once and cannot be recovered later.</p>
+      <p class="mt-3 break-all rounded bg-off-white p-3 font-mono text-sm text-gray-900">
+        {{ signingSecret }}
+      </p>
+      <div class="mt-3 flex flex-wrap gap-3">
+        <button
+          type="button"
+          class="cursor-pointer font-bold underline"
+          (click)="copySigningSecret()"
+        >
+          Copy secret
+        </button>
+        <button
+          type="button"
+          class="cursor-pointer font-bold underline"
+          (click)="createdSigningSecret.set(null)"
+        >
+          I saved it
+        </button>
+      </div>
+    </div>
+  }
+
+  @if (!projectArchived()) {
+    <form
+      class="mt-6 grid gap-3 rounded-ms border border-gray-300 p-5 dark:border-gray-600"
+      (submit)="$event.preventDefault(); save()"
+      novalidate
+    >
+      <h3 class="font-bold dark:text-off-white">
+        {{ editingDestinationId() ? "Edit destination" : "Add destination" }}
+      </h3>
+      <div class="grid gap-2 sm:grid-cols-2">
+        <div class="grid gap-1">
+          <label for="destination-name" class="font-bold dark:text-gray-200">Name</label>
+          <input
+            id="destination-name"
+            class="rounded-ms border border-gray-400 bg-off-white px-4 py-3 text-gray-800"
+            [formField]="destinationForm.name"
+            [attr.aria-invalid]="
+              (destinationForm.name().touched() && destinationForm.name().invalid()) ||
+              !!destinationNameError()
+            "
+            aria-describedby="destination-name-error"
+          />
+          @if (destinationForm.name().touched() && destinationForm.name().invalid()) {
+            <p id="destination-name-error" class="text-sm text-red-700 dark:text-red-300">
+              {{ destinationForm.name().errors()[0].message }}
+            </p>
+          } @else if (destinationNameError()) {
+            <p id="destination-name-error" class="text-sm text-red-700 dark:text-red-300">
+              {{ destinationNameError() }}
+            </p>
+          }
+        </div>
+        <div class="grid gap-1">
+          <label for="destination-url" class="font-bold dark:text-gray-200">HTTPS URL</label>
+          <input
+            id="destination-url"
+            type="url"
+            inputmode="url"
+            placeholder="https://hooks.example.com/events"
+            class="rounded-ms border border-gray-400 bg-off-white px-4 py-3 text-gray-800"
+            [formField]="destinationForm.url"
+            [attr.aria-invalid]="
+              (destinationForm.url().touched() && destinationForm.url().invalid()) ||
+              !!destinationUrlError()
+            "
+            aria-describedby="destination-url-error"
+          />
+          @if (destinationForm.url().touched() && destinationForm.url().invalid()) {
+            <p id="destination-url-error" class="text-sm text-red-700 dark:text-red-300">
+              {{ destinationForm.url().errors()[0].message }}
+            </p>
+          } @else if (destinationUrlError()) {
+            <p id="destination-url-error" class="text-sm text-red-700 dark:text-red-300">
+              {{ destinationUrlError() }}
+            </p>
+          }
+        </div>
+      </div>
+      <div class="flex flex-wrap gap-3">
+        <button
+          type="submit"
+          class="cursor-pointer rounded-ms bg-violet-800 px-4 py-3 font-bold text-off-white disabled:opacity-65"
+          [disabled]="submitting()"
+        >
+          {{ editingDestinationId() ? "Save destination" : "Add destination" }}
+        </button>
+        @if (editingDestinationId()) {
+          <button
+            type="button"
+            class="cursor-pointer px-4 py-3 font-bold underline dark:text-gray-200"
+            (click)="cancelForm()"
+          >
+            Cancel
+          </button>
+        }
+      </div>
+    </form>
+  }
+
+  @if (error()) {
+    <p class="mt-6 border-l-4 border-red-700 bg-red-100 p-4 text-red-800" role="alert">
+      {{ error() }}
+    </p>
+  }
+
+  @if (destinationsQuery.isPending()) {
+    <p class="mt-6" role="status">Loading destinations…</p>
+  } @else if (destinationsQuery.isError()) {
+    <p class="mt-6 text-red-700 dark:text-red-300" role="alert">
+      Destinations could not be loaded.
+    </p>
+  } @else if (destinationsQuery.data(); as destinations) {
+    @if (destinations.length === 0) {
+      <p
+        class="mt-6 rounded-ms border border-dashed border-gray-400 p-5 text-gray-500 dark:text-gray-300"
+      >
+        No destinations yet. Add a public HTTPS receiver to continue.
+      </p>
+    } @else {
+      <ul class="mt-6 grid gap-4" aria-label="Destinations">
+        @for (destination of destinations; track destination.id) {
+          <li class="rounded-ms border border-gray-300 p-5 dark:border-gray-600">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h3 class="text-lg font-bold dark:text-off-white">{{ destination.name }}</h3>
+                <p class="mt-2 break-all font-mono text-sm">{{ destination.url }}</p>
+              </div>
+              @if (!projectArchived()) {
+                <div class="flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    class="cursor-pointer font-bold underline"
+                    (click)="startEditing(destination)"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    class="cursor-pointer font-bold text-red-800 underline dark:text-red-300"
+                    (click)="archive(destination)"
+                  >
+                    Archive
+                  </button>
+                </div>
+              }
+            </div>
+          </li>
+        }
+      </ul>
+    }
+  }
+</section>

@@ -5,14 +5,21 @@ using OneOf;
 
 namespace Delivr.Application.Features.Destinations;
 
+public sealed record GetDestinationCommand(Guid ProjectId, Guid DestinationId);
+
 public sealed class GetDestinationHandler(ICurrentOrganization currentOrganization, IDestinationRepository destinations)
 {
   public async Task<OneOf<Destination, DestinationNotFound, OrganizationAccessDenied>> Handle(
-      Guid projectId, Guid destinationId, CancellationToken cancellationToken)
+      GetDestinationCommand command,
+      CancellationToken cancellationToken)
   {
     var organizationId = await currentOrganization.GetOrganizationId(cancellationToken);
     if (!organizationId.HasValue) return new OrganizationAccessDenied();
-    return await destinations.GetById(organizationId.Value, projectId, destinationId, cancellationToken)
+    return await destinations.GetById(
+        organizationId.Value,
+        command.ProjectId,
+        command.DestinationId,
+        cancellationToken)
         ?? OneOf<Destination, DestinationNotFound, OrganizationAccessDenied>.FromT1(new DestinationNotFound());
   }
 }

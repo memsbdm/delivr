@@ -14,7 +14,9 @@ public static class ArchiveDestinationEndpoint
   private static async Task<IResult> Handle(
       Guid projectId, Guid destinationId, ArchiveDestinationHandler handler, CancellationToken cancellationToken)
   {
-    var result = await handler.Handle(projectId, destinationId, cancellationToken);
+    var result = await handler.Handle(
+        new ArchiveDestinationCommand(projectId, destinationId),
+        cancellationToken);
     return result.Match<IResult>(
         destination => Results.Ok(DestinationResponse.From(destination)),
         _ => Results.NotFound(),

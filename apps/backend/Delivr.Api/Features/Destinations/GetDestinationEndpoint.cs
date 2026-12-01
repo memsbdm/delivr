@@ -14,7 +14,9 @@ public static class GetDestinationEndpoint
   private static async Task<IResult> Handle(
       Guid projectId, Guid destinationId, GetDestinationHandler handler, CancellationToken cancellationToken)
   {
-    var result = await handler.Handle(projectId, destinationId, cancellationToken);
+    var result = await handler.Handle(
+        new GetDestinationCommand(projectId, destinationId),
+        cancellationToken);
     return result.Match<IResult>(
         destination => Results.Ok(DestinationResponse.From(destination)),
         _ => Results.NotFound(),

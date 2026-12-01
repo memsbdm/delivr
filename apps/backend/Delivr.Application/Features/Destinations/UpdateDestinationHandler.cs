@@ -6,18 +6,29 @@ using OneOf;
 
 namespace Delivr.Application.Features.Destinations;
 
+public sealed record UpdateDestinationCommand(
+    Guid ProjectId,
+    Guid DestinationId,
+    string? Name,
+    string? Url);
+
 public sealed class UpdateDestinationHandler(ICurrentOrganization currentOrganization, IDestinationRepository destinations)
 {
   public async Task<OneOf<Destination, InvalidDestinationName, InvalidDestinationUrl, DestinationNotFound, DestinationArchived, OrganizationAccessDenied>> Handle(
-      Guid projectId, Guid destinationId, string? name, string? url, CancellationToken cancellationToken)
+      UpdateDestinationCommand command,
+      CancellationToken cancellationToken)
   {
-    var nameResult = DestinationName.Create(name);
+    var nameResult = DestinationName.Create(command.Name);
     if (!nameResult.TryPickT0(out var destinationName, out var invalidName)) return invalidName;
-    var urlResult = DestinationUrl.Create(url);
+    var urlResult = DestinationUrl.Create(command.Url);
     if (!urlResult.TryPickT0(out var destinationUrl, out var invalidUrl)) return invalidUrl;
     var organizationId = await currentOrganization.GetOrganizationId(cancellationToken);
     if (!organizationId.HasValue) return new OrganizationAccessDenied();
-    var destination = await destinations.GetById(organizationId.Value, projectId, destinationId, cancellationToken);
+    var destination = await destinations.GetById(
+        organizationId.Value,
+        command.ProjectId,
+        command.DestinationId,
+        cancellationToken);
     if (destination is null) return new DestinationNotFound();
     if (destination.IsArchived) return new DestinationArchived();
     destination.Update(destinationName, destinationUrl);

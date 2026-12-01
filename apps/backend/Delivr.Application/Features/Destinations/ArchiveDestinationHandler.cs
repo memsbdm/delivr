@@ -5,17 +5,24 @@ using OneOf;
 
 namespace Delivr.Application.Features.Destinations;
 
+public sealed record ArchiveDestinationCommand(Guid ProjectId, Guid DestinationId);
+
 public sealed class ArchiveDestinationHandler(
     ICurrentOrganization currentOrganization,
     IDestinationRepository destinations,
     TimeProvider timeProvider)
 {
   public async Task<OneOf<Destination, DestinationNotFound, OrganizationAccessDenied>> Handle(
-      Guid projectId, Guid destinationId, CancellationToken cancellationToken)
+      ArchiveDestinationCommand command,
+      CancellationToken cancellationToken)
   {
     var organizationId = await currentOrganization.GetOrganizationId(cancellationToken);
     if (!organizationId.HasValue) return new OrganizationAccessDenied();
-    var destination = await destinations.GetById(organizationId.Value, projectId, destinationId, cancellationToken);
+    var destination = await destinations.GetById(
+        organizationId.Value,
+        command.ProjectId,
+        command.DestinationId,
+        cancellationToken);
     if (destination is null) return new DestinationNotFound();
     if (!destination.IsArchived)
     {

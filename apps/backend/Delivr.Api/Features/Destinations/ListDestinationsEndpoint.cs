@@ -14,7 +14,9 @@ public static class ListDestinationsEndpoint
   private static async Task<IResult> Handle(
       Guid projectId, bool includeArchived, ListDestinationsHandler handler, CancellationToken cancellationToken)
   {
-    var result = await handler.Handle(projectId, includeArchived, cancellationToken);
+    var result = await handler.Handle(
+        new ListDestinationsCommand(projectId, includeArchived),
+        cancellationToken);
     return result.Match<IResult>(
         destinations => Results.Ok(destinations.Select(DestinationResponse.From)),
         _ => Results.NotFound(),

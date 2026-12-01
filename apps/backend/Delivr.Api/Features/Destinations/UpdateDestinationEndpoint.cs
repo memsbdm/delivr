@@ -21,7 +21,9 @@ public static class UpdateDestinationEndpoint
       Guid projectId, Guid destinationId, Request body,
       UpdateDestinationHandler handler, CancellationToken cancellationToken)
   {
-    var result = await handler.Handle(projectId, destinationId, body.Name, body.Url, cancellationToken);
+    var result = await handler.Handle(
+        new UpdateDestinationCommand(projectId, destinationId, body.Name, body.Url),
+        cancellationToken);
     return result.Match<IResult>(
         destination => Results.Ok(DestinationResponse.From(destination)),
         (InvalidDestinationName error) => Validation("name", error.Message),

@@ -18,7 +18,9 @@ public static class CreateDestinationEndpoint
   private static async Task<IResult> Handle(
       Guid projectId, Request body, CreateDestinationHandler handler, CancellationToken cancellationToken)
   {
-    var result = await handler.Handle(projectId, body.Name, body.Url, cancellationToken);
+    var result = await handler.Handle(
+        new CreateDestinationCommand(projectId, body.Name, body.Url),
+        cancellationToken);
     return result.Match<IResult>(
         created => Results.Created(
             $"/api/projects/{projectId}/destinations/{created.Destination.Id}",

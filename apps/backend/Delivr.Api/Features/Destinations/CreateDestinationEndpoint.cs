@@ -52,12 +52,9 @@ public static class CreateDestinationEndpoint
         created => Results.Created(
             $"/api/projects/{projectId}/destinations/{created.Destination.Id}",
             Response.From(created)),
-        (InvalidDestinationName error) => Validation("name", error.Message),
-        (InvalidDestinationUrl error) => Validation("url", error.Message),
+        (InvalidDestinationName error) => DestinationValidationResults.From(error),
+        (InvalidDestinationUrl error) => DestinationValidationResults.From(error),
         _ => Results.NotFound(),
         _ => Results.Unauthorized());
   }
-
-  private static IResult Validation(string field, string message) =>
-      Results.ValidationProblem(new Dictionary<string, string[]> { [field] = [message] });
 }

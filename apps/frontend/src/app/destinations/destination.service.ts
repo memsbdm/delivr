@@ -7,7 +7,7 @@ import {
   injectArchiveDestination,
   injectCreateDestination,
   injectUpdateDestination,
-  type CreatedDestinationResponse,
+  type CreateDestinationEndpointResponse,
   type DestinationResponse,
 } from "../api/generated/delivr";
 
@@ -22,7 +22,7 @@ export type DestinationResult =
   | { readonly ok: true; readonly destination: DestinationResponse }
   | { readonly ok: false; readonly problem: DestinationProblem };
 export type CreatedDestinationResult =
-  | { readonly ok: true; readonly destination: CreatedDestinationResponse }
+  | { readonly ok: true; readonly destination: CreateDestinationEndpointResponse }
   | { readonly ok: false; readonly problem: DestinationProblem };
 
 @Service()

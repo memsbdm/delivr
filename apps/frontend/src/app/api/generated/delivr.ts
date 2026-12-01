@@ -22,7 +22,14 @@ import { fromEvent, lastValueFrom } from "rxjs";
 
 import { takeUntil } from "rxjs/operators";
 
-export interface CreatedDestinationResponse {
+export interface CreateDestinationEndpointRequest {
+  /** @nullable */
+  name: string | null;
+  /** @nullable */
+  url: string | null;
+}
+
+export interface CreateDestinationEndpointResponse {
   id: string;
   projectId: string;
   name: string;
@@ -32,13 +39,6 @@ export interface CreatedDestinationResponse {
   createdAt: string;
   updatedAt: string;
   signingSecret: string;
-}
-
-export interface CreateDestinationEndpointRequest {
-  /** @nullable */
-  name: string | null;
-  /** @nullable */
-  url: string | null;
 }
 
 export interface CreateProjectEndpointRequest {
@@ -525,9 +525,12 @@ export const createDestination = (
   projectId: string,
   createDestinationEndpointRequest: CreateDestinationEndpointRequest,
   options?: { signal?: AbortSignal | null },
-): Promise<CreatedDestinationResponse> => {
+): Promise<CreateDestinationEndpointResponse> => {
   const url = `/api/projects/${projectId}/destinations`;
-  const request$ = http.post<CreatedDestinationResponse>(url, createDestinationEndpointRequest);
+  const request$ = http.post<CreateDestinationEndpointResponse>(
+    url,
+    createDestinationEndpointRequest,
+  );
   if (options?.signal) {
     return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, "abort"))));
   }

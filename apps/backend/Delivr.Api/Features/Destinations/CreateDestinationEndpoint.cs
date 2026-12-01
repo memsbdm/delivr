@@ -7,10 +7,37 @@ public static class CreateDestinationEndpoint
 {
   public sealed record Request(string? Name, string? Url);
 
+  public sealed record Response(
+      Guid Id,
+      Guid ProjectId,
+      string Name,
+      string Url,
+      bool IsEnabled,
+      bool IsArchived,
+      DateTimeOffset CreatedAt,
+      DateTimeOffset UpdatedAt,
+      string SigningSecret)
+  {
+    public static Response From(CreatedDestination created)
+    {
+      var destination = created.Destination;
+      return new(
+          destination.Id,
+          destination.ProjectId,
+          destination.Name.Value,
+          destination.Url.Value,
+          destination.IsEnabled,
+          destination.IsArchived,
+          destination.CreatedAt,
+          destination.UpdatedAt,
+          created.SigningSecret);
+    }
+  }
+
   public static RouteHandlerBuilder MapCreateDestinationEndpoint(this IEndpointRouteBuilder endpoints) =>
       endpoints.MapPost("/", Handle)
           .WithName("CreateDestination")
-          .Produces<CreatedDestinationResponse>(StatusCodes.Status201Created)
+          .Produces<Response>(StatusCodes.Status201Created)
           .ProducesValidationProblem()
           .Produces(StatusCodes.Status401Unauthorized)
           .Produces(StatusCodes.Status404NotFound);
@@ -24,7 +51,7 @@ public static class CreateDestinationEndpoint
     return result.Match<IResult>(
         created => Results.Created(
             $"/api/projects/{projectId}/destinations/{created.Destination.Id}",
-            CreatedDestinationResponse.From(created)),
+            Response.From(created)),
         (InvalidDestinationName error) => Validation("name", error.Message),
         (InvalidDestinationUrl error) => Validation("url", error.Message),
         _ => Results.NotFound(),

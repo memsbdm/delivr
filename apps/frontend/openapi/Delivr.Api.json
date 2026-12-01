@@ -149,7 +149,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CreatedDestinationResponse"
+                  "$ref": "#/components/schemas/CreateDestinationEndpointResponse"
                 }
               }
             }
@@ -831,7 +831,19 @@
   },
   "components": {
     "schemas": {
-      "CreatedDestinationResponse": {
+      "CreateDestinationEndpointRequest": {
+        "required": ["name", "url"],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": ["null", "string"]
+          },
+          "url": {
+            "type": ["null", "string"]
+          }
+        }
+      },
+      "CreateDestinationEndpointResponse": {
         "required": [
           "id",
           "projectId",
@@ -875,18 +887,6 @@
           },
           "signingSecret": {
             "type": "string"
-          }
-        }
-      },
-      "CreateDestinationEndpointRequest": {
-        "required": ["name", "url"],
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": ["null", "string"]
-          },
-          "url": {
-            "type": ["null", "string"]
           }
         }
       },

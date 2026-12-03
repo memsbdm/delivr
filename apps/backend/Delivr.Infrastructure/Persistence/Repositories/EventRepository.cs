@@ -81,9 +81,14 @@ public sealed class EventRepository(AppDbContext dbContext, TimeProvider timePro
   {
     var value = await dbContext.Events.AsNoTracking().Include(value => value.Source)
         .Include(value => value.Deliveries).ThenInclude(delivery => delivery.Destination)
+        .Include(value => value.Deliveries).ThenInclude(delivery => delivery.Attempts)
         .SingleOrDefaultAsync(value => value.Id == eventId && value.Source.Project.OrganizationId == organizationId, cancellationToken);
     return value is null ? null : new EventDetail(value, value.Source.Name.Value, value.Source.ProjectId,
         value.Deliveries.OrderBy(delivery => delivery.Id).Select(delivery => new DeliverySummary(delivery.Id,
-            delivery.DestinationId, delivery.Destination.Name.Value, delivery.Status, delivery.CreatedAt)).ToArray());
+            delivery.DestinationId, delivery.Destination.Name.Value, delivery.Status, delivery.CreatedAt,
+            delivery.NextAttemptAt, delivery.Attempts.OrderBy(attempt => attempt.Number).Select(attempt =>
+                new AttemptSummary(attempt.Id, attempt.Number, attempt.StartedAt, attempt.FinishedAt,
+                    attempt.DurationMs, attempt.StatusCode, attempt.Outcome, attempt.Error, attempt.ResponseHeaders,
+                    Convert.ToBase64String(attempt.ResponseExcerpt))).ToArray())).ToArray());
   }
 }

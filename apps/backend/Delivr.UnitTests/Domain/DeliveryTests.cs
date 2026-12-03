@@ -1,0 +1,79 @@
+using Delivr.Domain.Entities;
+
+namespace Delivr.UnitTests.Domain;
+
+public sealed class DeliveryTests
+{
+  [Theory]
+  [InlineData(200, "Delivered")]
+  [InlineData(299, "Delivered")]
+  [InlineData(302, "Failed")]
+  [InlineData(400, "Failed")]
+  [InlineData(401, "Failed")]
+  [InlineData(408, "Retrying")]
+  [InlineData(429, "Retrying")]
+  [InlineData(500, "Retrying")]
+  [InlineData(599, "Retrying")]
+  [InlineData(null, "Retrying")]
+  public void CompletedAttemptClassifiesTheOutcome(int? code, string expected)
+  {
+    var clock = new Clock();
+    var delivery = new Delivery(Guid.NewGuid(), Guid.NewGuid(), clock.GetUtcNow());
+    var attempt = delivery.Start(clock);
+    Assert.Equal("Processing", delivery.Status);
+    Assert.Equal("Started", attempt.Outcome);
+    clock.Now = clock.Now.AddMilliseconds(125);
+    delivery.Complete(clock, code, code is null ? "network" : null, [], [], null, 0.5);
+    Assert.Equal(expected, delivery.Status);
+    Assert.Equal(125, attempt.DurationMs);
+    Assert.Equal(code, attempt.StatusCode);
+    Assert.Equal(clock.Now, attempt.FinishedAt);
+    Assert.Throws<InvalidOperationException>(() => delivery.Complete(clock, code, null, [], [], null, 0.5));
+  }
+
+  [Fact]
+  public void EightAttemptsUseTheGlobalScheduleAndCannotStartEarlyOrAfterExhaustion()
+  {
+    var clock = new Clock();
+    var delivery = new Delivery(Guid.NewGuid(), Guid.NewGuid(), clock.Now);
+    double[] delays = [5, 30, 120, 600, 3600, 14400, 43200];
+    for (var index = 0; index < 8; index++)
+    {
+      delivery.Start(clock);
+      delivery.Complete(clock, 503, null, [], [], null, 0.5);
+      if (index == 7) break;
+      Assert.Equal(clock.Now.AddSeconds(delays[index]), delivery.NextAttemptAt);
+      Assert.Throws<InvalidOperationException>(() => delivery.Start(clock));
+      clock.Now = delivery.NextAttemptAt!.Value;
+    }
+    Assert.Equal("Failed", delivery.Status);
+    Assert.Null(delivery.NextAttemptAt);
+    Assert.Equal(8, delivery.Attempts.Count);
+    Assert.Throws<InvalidOperationException>(() => delivery.Start(clock));
+  }
+
+  [Theory]
+  [InlineData(0, null, 4)]
+  [InlineData(1, null, 6)]
+  [InlineData(0.5, "0", 1)]
+  [InlineData(0.5, "17", 17)]
+  [InlineData(0.5, "999999999999999999999", 86400)]
+  [InlineData(0.5, "invalid", 5)]
+  [InlineData(0.5, "-5", 5)]
+  [InlineData(0.5, "Tue, 01 Dec 2026 12:03:00 GMT", 180)]
+  [InlineData(0.5, "Tue, 01 Dec 2026 11:00:00 GMT", 1)]
+  public void RetryDelayIsJitteredAndRetryAfterIsBounded(double jitter, string? retryAfter, int seconds)
+  {
+    var clock = new Clock();
+    var delivery = new Delivery(Guid.NewGuid(), Guid.NewGuid(), clock.Now);
+    delivery.Start(clock);
+    delivery.Complete(clock, 429, null, [], [], retryAfter, jitter);
+    Assert.Equal(clock.Now.AddSeconds(seconds), delivery.NextAttemptAt);
+  }
+
+  private sealed class Clock : TimeProvider
+  {
+    public DateTimeOffset Now { get; set; } = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
+    public override DateTimeOffset GetUtcNow() => Now;
+  }
+}

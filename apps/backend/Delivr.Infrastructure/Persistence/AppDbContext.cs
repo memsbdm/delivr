@@ -10,6 +10,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
   public DbSet<Destination> Destinations => Set<Destination>();
   public DbSet<Event> Events => Set<Event>();
   public DbSet<Delivery> Deliveries => Set<Delivery>();
+  public DbSet<Attempt> Attempts => Set<Attempt>();
   public DbSet<Organization> Organizations => Set<Organization>();
   public DbSet<Project> Projects => Set<Project>();
   public DbSet<Route> Routes => Set<Route>();

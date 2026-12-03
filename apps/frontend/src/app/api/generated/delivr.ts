@@ -22,6 +22,32 @@ import { fromEvent, lastValueFrom } from "rxjs";
 
 import { takeUntil } from "rxjs/operators";
 
+export type AttemptSummaryResponseHeaders = { [key: string]: string };
+
+export interface AttemptSummary {
+  id: string;
+  /** @pattern ^-?(?:0|[1-9]\d*)$ */
+  number: number | string;
+  startedAt: string;
+  /** @nullable */
+  finishedAt: string | null;
+  /**
+   * @nullable
+   * @pattern ^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$
+   */
+  durationMs: number | string | null;
+  /**
+   * @nullable
+   * @pattern ^-?(?:0|[1-9]\d*)$
+   */
+  statusCode: number | string | null;
+  outcome: string;
+  /** @nullable */
+  error: string | null;
+  responseHeaders: AttemptSummaryResponseHeaders;
+  responseExcerptBase64: string;
+}
+
 export interface CreateDestinationEndpointRequest {
   /** @nullable */
   name: string | null;
@@ -62,6 +88,9 @@ export interface DeliverySummary {
   destinationName: string;
   status: string;
   createdAt: string;
+  /** @nullable */
+  nextAttemptAt: string | null;
+  attempts: AttemptSummary[];
 }
 
 export interface DestinationResponse {

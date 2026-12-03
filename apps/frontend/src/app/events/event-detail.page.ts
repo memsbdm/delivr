@@ -44,6 +44,15 @@ export class EventDetailPage {
         ? this.body().formatted
         : this.body().text,
   );
+
+  protected responseExcerpt(encoded: string): { label: string; text: string } {
+    const bytes = Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0));
+    try {
+      return { label: "UTF-8", text: new TextDecoder("utf-8", { fatal: true }).decode(bytes) };
+    } catch {
+      return { label: "Base64 (binary or incomplete UTF-8)", text: encoded };
+    }
+  }
 }
 
 function formatJson(text: string): string {

@@ -98,7 +98,10 @@
             <dd class="mt-1 break-all">{{ header.value }}</dd>
           </div>
         } @empty {
-          <p>No allowlisted headers were supplied.</p>
+          <div>
+            <dt class="sr-only">Allowlisted headers</dt>
+            <dd>No allowlisted headers were supplied.</dd>
+          </div>
         }
       </dl>
     </section>
@@ -109,6 +112,10 @@
       <h2 id="deliveries-title" class="text-2xl font-bold">Deliveries</h2>
       <p class="mt-3 text-sm text-gray-600 dark:text-gray-300">
         Routes were snapshotted at acceptance. Later route changes do not rewrite this history.
+      </p>
+      <p class="mt-3 text-sm text-gray-600 dark:text-gray-300">
+        Delivery is at least once, with no ordering guarantee. A Destination may receive duplicates
+        and must deduplicate using the Delivery identifier.
       </p>
       <ul class="mt-5 grid gap-4">
         @for (delivery of event.deliveries; track delivery.id) {
@@ -123,6 +130,65 @@
             <p class="mt-3 text-sm">
               Created {{ delivery.createdAt | date: "medium" : "UTC" }} UTC
             </p>
+            @if (delivery.nextAttemptAt) {
+              <p class="mt-2 text-sm">
+                Next Attempt {{ delivery.nextAttemptAt | date: "medium" : "UTC" }} UTC
+              </p>
+            }
+            <h4 class="mt-5 font-bold">Attempts · {{ delivery.attempts.length }} / 8</h4>
+            <ol class="mt-3 grid gap-4" aria-label="Attempt timeline">
+              @for (attempt of delivery.attempts; track attempt.id) {
+                <li class="min-w-0 border-l-2 border-violet-600 pl-4">
+                  <p class="font-bold">
+                    Attempt {{ attempt.number }} · {{ attempt.outcome }}
+                    @if (attempt.statusCode) {
+                      · HTTP {{ attempt.statusCode }}
+                    }
+                  </p>
+                  <p class="mt-2 text-sm">
+                    Started {{ attempt.startedAt | date: "medium" : "UTC" }} UTC
+                  </p>
+                  <p class="mt-1 text-sm">
+                    @if (attempt.finishedAt) {
+                      Finished {{ attempt.finishedAt | date: "medium" : "UTC" }} UTC ·
+                      {{ attempt.durationMs }} ms
+                    } @else {
+                      Outcome not yet recorded. The Destination may already have received this
+                      Attempt.
+                    }
+                  </p>
+                  @if (attempt.error) {
+                    <p class="mt-2 text-sm">Error: {{ attempt.error }}</p>
+                  }
+                  <dl class="mt-2 grid gap-2 text-sm">
+                    @for (header of attempt.responseHeaders | keyvalue; track header.key) {
+                      <div>
+                        <dt class="break-all font-mono font-bold">{{ header.key }}</dt>
+                        <dd class="mt-1 break-all">{{ header.value }}</dd>
+                      </div>
+                    }
+                  </dl>
+                  @if (attempt.responseExcerptBase64) {
+                    @let excerpt = responseExcerpt(attempt.responseExcerptBase64);
+                    <p class="mt-3 text-sm font-bold">Response excerpt · {{ excerpt.label }}</p>
+                    <pre
+                      class="mt-2 max-h-48 overflow-auto rounded bg-gray-100 p-3 text-sm whitespace-pre-wrap break-all dark:bg-gray-900"
+                      tabindex="0"
+                      role="region"
+                      [attr.aria-label]="'Response excerpt for Attempt ' + attempt.number"
+                      >{{ excerpt.text }}</pre>
+                  }
+                </li>
+              } @empty {
+                <li class="text-sm">No Attempts have started.</li>
+              }
+            </ol>
+            @if (delivery.attempts.length > 0) {
+              <p class="mt-4 text-sm text-gray-600 dark:text-gray-300">
+                Sensitive diagnostic data. Response excerpts retain at most 4 KiB and may be
+                truncated.
+              </p>
+            }
           </li>
         } @empty {
           <li class="rounded border border-dashed p-5">

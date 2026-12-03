@@ -1142,6 +1142,65 @@
   },
   "components": {
     "schemas": {
+      "AttemptSummary": {
+        "required": [
+          "id",
+          "number",
+          "startedAt",
+          "finishedAt",
+          "durationMs",
+          "statusCode",
+          "outcome",
+          "error",
+          "responseHeaders",
+          "responseExcerptBase64"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finishedAt": {
+            "type": ["null", "string"],
+            "format": "date-time"
+          },
+          "durationMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
+            "type": ["null", "number", "string"],
+            "format": "double"
+          },
+          "statusCode": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["null", "integer", "string"],
+            "format": "int32"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "error": {
+            "type": ["null", "string"]
+          },
+          "responseHeaders": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "responseExcerptBase64": {
+            "type": "string"
+          }
+        }
+      },
       "CreateDestinationEndpointRequest": {
         "required": ["name", "url"],
         "type": "object",
@@ -1234,7 +1293,15 @@
         }
       },
       "DeliverySummary": {
-        "required": ["id", "destinationId", "destinationName", "status", "createdAt"],
+        "required": [
+          "id",
+          "destinationId",
+          "destinationName",
+          "status",
+          "createdAt",
+          "nextAttemptAt",
+          "attempts"
+        ],
         "type": "object",
         "properties": {
           "id": {
@@ -1254,6 +1321,16 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "nextAttemptAt": {
+            "type": ["null", "string"],
+            "format": "date-time"
+          },
+          "attempts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AttemptSummary"
+            }
           }
         }
       },

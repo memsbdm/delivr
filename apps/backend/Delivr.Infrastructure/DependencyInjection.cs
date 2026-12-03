@@ -1,5 +1,7 @@
+using Delivr.Application.Abstractions.Outbound;
 using Delivr.Application.Abstractions.Persistence;
 using Delivr.Application.Abstractions.Security;
+using Delivr.Infrastructure.Outbound;
 using Delivr.Infrastructure.Persistence;
 using Delivr.Infrastructure.Persistence.Interceptors;
 using Delivr.Infrastructure.Persistence.Repositories;
@@ -29,6 +31,19 @@ public static class DependencyInjection
     services.AddScoped<IDestinationRepository, DestinationRepository>();
     services.AddScoped<IRouteRepository, RouteRepository>();
     services.AddScoped<IEventRepository, EventRepository>();
+    services.AddScoped<IDeliveryRepository, DeliveryRepository>();
+    services.AddOptions<DeliveryOptions>().Bind(configuration.GetSection("Delivery"))
+        .Validate(options => options.Timeout > TimeSpan.Zero && options.Timeout <= TimeSpan.FromMinutes(5),
+            "Delivery timeout must be greater than zero and at most five minutes.").ValidateOnStart();
+    services.AddHttpClient<IOutboundDelivery, HttpOutboundDelivery>(client => client.Timeout = Timeout.InfiniteTimeSpan)
+        .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+        {
+          AllowAutoRedirect = false,
+          UseCookies = false,
+          MaxResponseHeadersLength = 16
+        })
+        .RemoveAllLoggers();
+    if (configuration.GetValue<bool>("Delivery:Enabled")) services.AddHostedService<DeliveryWorker>();
     services.AddScoped<IPasswordHasher, PasswordHasher>();
     services.AddSingleton<ISigningSecretGenerator, SigningSecretGenerator>();
     services.AddSingleton<ISecretProtector, AesGcmSecretProtector>();

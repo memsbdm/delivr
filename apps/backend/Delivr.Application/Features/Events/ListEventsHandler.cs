@@ -14,7 +14,7 @@ public sealed class ListEventsHandler(ICurrentOrganization currentOrganization, 
     var organizationId = await currentOrganization.GetOrganizationId(cancellationToken);
     if (!organizationId.HasValue) return new OrganizationAccessDenied();
     if (filter.Limit is < 1 or > 100 || filter.From > filter.Until
-        || (filter.Status is not null && filter.Status != "Pending"))
+        || (filter.Status is not null and not ("Pending" or "Processing" or "Retrying" or "Delivered" or "Failed")))
       return new InvalidHistoryFilter("Use a limit of 1–100, a valid period, and a supported Delivery status.");
     if (cursor is not null)
     {

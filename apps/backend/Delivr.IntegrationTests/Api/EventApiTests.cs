@@ -2,14 +2,20 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using Delivr.Api.Features.Events;
+using Delivr.Application.Abstractions.Outbound;
+using Delivr.Application.Features.Deliveries;
 using Delivr.Domain.Entities;
 using Delivr.Domain.ValueObjects;
+using Delivr.Infrastructure.Outbound;
 using Delivr.Infrastructure.Persistence;
 using Delivr.Infrastructure.Security;
 using Delivr.IntegrationTests.Infrastructure;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Time.Testing;
@@ -21,6 +27,93 @@ namespace Delivr.IntegrationTests.Api;
 [Collection(PostgreSqlTestGroup.Name)]
 public sealed class EventApiTests(PostgreSqlFixture postgreSql)
 {
+  [Fact]
+  public async Task DeliveryPreservesContentAndPersistsAttemptsBeforeIoAndAcrossRetry()
+  {
+    await using var factory = await CreateFactory();
+    var source = await Seed(factory);
+    var received = 0;
+    await using var receiver = await ControlledReceiver.Start(async context =>
+    {
+      await using var scope = factory.Services.CreateAsyncScope();
+      var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+      var started = await db.Attempts.SingleAsync(value => value.FinishedAt == null);
+      Assert.Equal("Started", started.Outcome);
+      Assert.Equal("Processing", (await db.Deliveries.SingleAsync()).Status);
+      using var body = new MemoryStream();
+      await context.Request.Body.CopyToAsync(body);
+      Assert.Equal(new byte[] { 0, 255, 13, 10, 65 }, body.ToArray());
+      Assert.Equal("application/x-fictional; charset=utf-8", context.Request.ContentType);
+      Assert.False(context.Request.Headers.ContainsKey("Authorization"));
+      Assert.False(context.Request.Headers.ContainsKey("X-Event-Type"));
+      Assert.False(context.Request.Headers.ContainsKey("Cookie"));
+      Assert.StartsWith("DelivR/", context.Request.Headers.UserAgent.ToString());
+      context.Response.StatusCode = ++received == 1 ? 429 : 204;
+      if (received == 1)
+      {
+        context.Response.Headers.RetryAfter = "17";
+        context.Response.Headers["X-Request-Id"] = new string('r', 2000);
+        context.Response.Headers.SetCookie = "secret=do-not-retain";
+        await context.Response.WriteAsync(new string('é', 5000));
+      }
+    });
+    using var processingFactory = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        services.AddHttpClient<IOutboundDelivery, HttpOutboundDelivery>()
+            .ConfigurePrimaryHttpMessageHandler(receiver.Connect)));
+    await using (var scope = processingFactory.Services.CreateAsyncScope())
+    {
+      var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+      var destination = await db.Destinations.SingleAsync();
+      destination.Update(destination.Name, DestinationUrl.Create(receiver.Url).AsT0);
+      await db.SaveChangesAsync();
+    }
+    using var client = processingFactory.CreateClient();
+    using var request = new HttpRequestMessage(HttpMethod.Post, $"/ingress/{source.RoutingKey.Value}");
+    request.Content = new ByteArrayContent([0, 255, 13, 10, 65]);
+    request.Content.Headers.TryAddWithoutValidation("Content-Type", "application/x-fictional; charset=utf-8");
+    request.Headers.Add("Authorization", "Bearer do-not-forward");
+    request.Headers.Add("X-Event-Type", "fictional");
+    var accepted = (await (await client.SendAsync(request)).Content.ReadFromJsonAsync<IngestEventEndpoint.Response>())!;
+    // Simulate an upgrade with a Pending Delivery already stored by #7.
+    await using (var scope = processingFactory.Services.CreateAsyncScope())
+    {
+      var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+      var migrator = db.GetService<IMigrator>();
+      await migrator.MigrateAsync("20261203160716_AddEventsAndDeliveries");
+      await migrator.MigrateAsync();
+    }
+    await Login(client);
+    await Process(processingFactory);
+    var first = (await client.GetFromJsonAsync<EventDetailResponse>($"/api/events/{accepted.EventId}"))!;
+    var delivery = Assert.Single(first.Deliveries);
+    Assert.Equal("Retrying", delivery.Status);
+    var attempt = Assert.Single(delivery.Attempts);
+    Assert.Equal(429, attempt.StatusCode);
+    Assert.Equal(4096, Convert.FromBase64String(attempt.ResponseExcerptBase64).Length);
+    Assert.DoesNotContain("set-cookie", attempt.ResponseHeaders.Keys);
+    Assert.Equal(1024, attempt.ResponseHeaders["x-request-id"].Length);
+    var clock = (FakeTimeProvider)processingFactory.Services.GetRequiredService<TimeProvider>();
+    Assert.Equal(clock.GetUtcNow().AddSeconds(17), delivery.NextAttemptAt);
+    Assert.False(await Process(processingFactory));
+    clock.Advance(TimeSpan.FromSeconds(17));
+    Assert.True(await Process(processingFactory));
+    var final = (await client.GetFromJsonAsync<EventDetailResponse>($"/api/events/{accepted.EventId}"))!;
+    var completed = Assert.Single(final.Deliveries);
+    Assert.Equal("Delivered", completed.Status);
+    Assert.Equal(new int?[] { 429, 204 }, completed.Attempts.Select(value => value.StatusCode));
+    Assert.Equal(attempt, completed.Attempts[0] with { ResponseHeaders = attempt.ResponseHeaders });
+    Assert.Equal(2, received);
+    Assert.False(await Process(processingFactory));
+    Assert.Single((await client.GetFromJsonAsync<EventPageResponse>("/api/events?status=Delivered"))!.Items);
+    Assert.Empty((await client.GetFromJsonAsync<EventPageResponse>("/api/events?status=Retrying"))!.Items);
+  }
+
+  private static async Task<bool> Process(WebApplicationFactory<Program> factory)
+  {
+    await using var scope = factory.Services.CreateAsyncScope();
+    return await scope.ServiceProvider.GetRequiredService<ProcessDeliveryHandler>().Handle(CancellationToken.None);
+  }
+
   [Fact]
   public async Task AcceptedEventPreservesRawContentAndSnapshotsRoutesOnlyOnce()
   {

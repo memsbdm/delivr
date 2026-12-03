@@ -11,7 +11,7 @@ public sealed class DeliveryConfiguration : IEntityTypeConfiguration<Delivery>
     builder.HasKey(value => value.Id);
     builder.Property(value => value.Status).HasMaxLength(20).IsRequired();
     builder.HasIndex(value => new { value.EventId, value.DestinationId });
-    builder.HasIndex(value => new { value.Status, value.CreatedAt });
+    builder.HasIndex(value => new { value.Status, value.NextAttemptAt });
     builder.HasOne(value => value.Event).WithMany(value => value.Deliveries).HasForeignKey(value => value.EventId).OnDelete(DeleteBehavior.Cascade);
     builder.HasOne(value => value.Destination).WithMany().HasForeignKey(value => value.DestinationId).OnDelete(DeleteBehavior.Restrict);
   }

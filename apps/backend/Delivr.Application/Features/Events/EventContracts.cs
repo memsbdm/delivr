@@ -13,7 +13,11 @@ public sealed record EventSummary(Guid Id, Guid ProjectId, Guid SourceId, string
 public sealed record EventPage(IReadOnlyList<EventSummary> Items, string? NextCursor);
 public sealed record EventDetail(Event Event, string SourceName, Guid ProjectId,
     IReadOnlyList<DeliverySummary> Deliveries);
-public sealed record DeliverySummary(Guid Id, Guid DestinationId, string DestinationName, string Status, DateTimeOffset CreatedAt);
+public sealed record DeliverySummary(Guid Id, Guid DestinationId, string DestinationName, string Status,
+    DateTimeOffset CreatedAt, DateTimeOffset? NextAttemptAt, IReadOnlyList<AttemptSummary> Attempts);
+public sealed record AttemptSummary(Guid Id, int Number, DateTimeOffset StartedAt, DateTimeOffset? FinishedAt,
+    double? DurationMs, int? StatusCode, string Outcome, string? Error,
+    IReadOnlyDictionary<string, string> ResponseHeaders, string ResponseExcerptBase64);
 
 public sealed class IngressLimits
 {

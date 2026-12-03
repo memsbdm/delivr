@@ -1,4 +1,5 @@
 using Delivr.Application.Features.Auth;
+using Delivr.Application.Features.Deliveries;
 using Delivr.Application.Features.Destinations;
 using Delivr.Application.Features.Events;
 using Delivr.Application.Features.Projects;
@@ -35,6 +36,7 @@ public static class DependencyInjection
     services.AddScoped<IngestEventHandler>();
     services.AddScoped<ListEventsHandler>();
     services.AddScoped<GetEventHandler>();
+    services.AddScoped<ProcessDeliveryHandler>();
 
     return services;
   }

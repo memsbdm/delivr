@@ -1,7 +1,7 @@
 import { DatePipe, KeyValuePipe } from "@angular/common";
 import { Component, computed, inject, signal } from "@angular/core";
 import { ActivatedRoute, RouterLink } from "@angular/router";
-import { injectGetEvent, type EventDetailResponse } from "../api/generated/delivr";
+import { injectGetEvent, type GetEventEndpointResponse } from "../api/generated/delivr";
 import { ManagementHeaderComponent } from "../management/management-header.component";
 import { EventService } from "./event.service";
 
@@ -15,7 +15,7 @@ import { EventService } from "./event.service";
 export class EventDetailPage {
   protected readonly events = inject(EventService);
   private readonly route = inject(ActivatedRoute);
-  protected readonly detail = injectGetEvent<EventDetailResponse, unknown>(
+  protected readonly detail = injectGetEvent<GetEventEndpointResponse, unknown>(
     this.route.snapshot.paramMap.get("eventId") ?? "",
     { query: { retry: false } },
   );
@@ -28,7 +28,7 @@ export class EventDetailPage {
       const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
       let formatted: string | null = null;
       try {
-        formatted = JSON.stringify(JSON.parse(text), null, 2);
+        formatted = formatJson(text);
       } catch {
         /* Not every Event is JSON. */
       }
@@ -44,4 +44,39 @@ export class EventDetailPage {
         ? this.body().formatted
         : this.body().text,
   );
+}
+
+function formatJson(text: string): string {
+  // Validate syntax, but format the original tokens rather than rounded JavaScript numbers.
+  JSON.parse(text);
+  const tokens = text.match(/"(?:[^"\\]|\\.)*"|[^\s]/g) ?? [];
+  let depth = 0;
+  let output = "";
+  const newline = () => `\n${"  ".repeat(depth)}`;
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index];
+    switch (token) {
+      case "{":
+      case "[":
+        output += token;
+        depth++;
+        if (tokens[index + 1] !== "}" && tokens[index + 1] !== "]") output += newline();
+        break;
+      case "}":
+      case "]":
+        depth--;
+        if (tokens[index - 1] !== "{" && tokens[index - 1] !== "[") output += newline();
+        output += token;
+        break;
+      case ",":
+        output += `,${newline()}`;
+        break;
+      case ":":
+        output += ": ";
+        break;
+      default:
+        output += token;
+    }
+  }
+  return output;
 }

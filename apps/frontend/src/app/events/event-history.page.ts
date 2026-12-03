@@ -7,7 +7,7 @@ import {
   injectListProjects,
   injectListSources,
   injectListDestinations,
-  type EventPageResponse,
+  type EventPage,
   type ListEventsParams,
 } from "../api/generated/delivr";
 import { ManagementHeaderComponent } from "../management/management-header.component";
@@ -52,7 +52,7 @@ export class EventHistoryPage {
     limit: 25,
     cursor: this.cursors().at(-1),
   }));
-  protected readonly history = injectListEvents<EventPageResponse, unknown>(() => this.params(), {
+  protected readonly history = injectListEvents<EventPage, unknown>(() => this.params(), {
     query: { retry: false },
   });
 

@@ -13,6 +13,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Time.Testing;
+using EventDetailResponse = Delivr.Api.Features.Events.GetEventEndpoint.Response;
+using EventPageResponse = Delivr.Application.Features.Events.EventPage;
 
 namespace Delivr.IntegrationTests.Api;
 

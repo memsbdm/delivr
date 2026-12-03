@@ -3,11 +3,6 @@ using Delivr.Domain.Entities;
 namespace Delivr.Application.Features.Events;
 
 public sealed record AcceptedEvent(Guid EventId, bool Duplicate);
-public sealed record SourceNotFound;
-public sealed record InvalidEvent(string Message);
-public sealed record EventNotFound;
-public sealed record OrganizationAccessDenied;
-public sealed record InvalidHistoryFilter(string Message);
 public sealed record IngestEventCommand(string RoutingKey, byte[] Body, string ContentType,
     Dictionary<string, string> Headers, string? IdempotencyKey);
 public sealed record HistoryFilter(Guid? ProjectId = null, Guid? SourceId = null, Guid? DestinationId = null,

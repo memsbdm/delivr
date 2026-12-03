@@ -75,22 +75,6 @@ export interface DestinationResponse {
   updatedAt: string;
 }
 
-export type EventDetailResponseHeaders = { [key: string]: string };
-
-export interface EventDetailResponse {
-  id: string;
-  projectId: string;
-  sourceId: string;
-  sourceName: string;
-  receivedAt: string;
-  contentType: string;
-  bodyBase64: string;
-  headers: EventDetailResponseHeaders;
-  /** @nullable */
-  idempotencyKey: string | null;
-  deliveries: DeliverySummary[];
-}
-
 export interface EventSummary {
   id: string;
   projectId: string;
@@ -102,10 +86,26 @@ export interface EventSummary {
   deliveryCount: number | string;
 }
 
-export interface EventPageResponse {
+export interface EventPage {
   items: EventSummary[];
   /** @nullable */
   nextCursor: string | null;
+}
+
+export type GetEventEndpointResponseHeaders = { [key: string]: string };
+
+export interface GetEventEndpointResponse {
+  id: string;
+  projectId: string;
+  sourceId: string;
+  sourceName: string;
+  receivedAt: string;
+  contentType: string;
+  bodyBase64: string;
+  headers: GetEventEndpointResponseHeaders;
+  /** @nullable */
+  idempotencyKey: string | null;
+  deliveries: DeliverySummary[];
 }
 
 export interface GetMeEndpointResponse {
@@ -1985,12 +1985,12 @@ export const listEvents = (
   http: HttpClient,
   params?: ListEventsParams,
   options?: { signal?: AbortSignal | null },
-): Promise<EventPageResponse> => {
+): Promise<EventPage> => {
   const httpParams = params
     ? new HttpParams({ fromObject: filterParams(params, new Set<string>([])) })
     : undefined;
   const url = `/api/events`;
-  const request$ = http.get<EventPageResponse>(url, { params: httpParams });
+  const request$ = http.get<EventPage>(url, { params: httpParams });
   if (options?.signal) {
     return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, "abort"))));
   }
@@ -2061,9 +2061,9 @@ export const getEvent = (
   http: HttpClient,
   eventId: string,
   options?: { signal?: AbortSignal | null },
-): Promise<EventDetailResponse> => {
+): Promise<GetEventEndpointResponse> => {
   const url = `/api/events/${eventId}`;
-  const request$ = http.get<EventDetailResponse>(url);
+  const request$ = http.get<GetEventEndpointResponse>(url);
   if (options?.signal) {
     return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, "abort"))));
   }

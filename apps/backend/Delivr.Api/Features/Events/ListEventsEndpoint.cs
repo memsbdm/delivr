@@ -5,7 +5,7 @@ namespace Delivr.Api.Features.Events;
 public static class ListEventsEndpoint
 {
   public static RouteHandlerBuilder MapListEventsEndpoint(this IEndpointRouteBuilder endpoints) =>
-      endpoints.MapGet("/", Handle).WithName("ListEvents").Produces<EventPageResponse>()
+      endpoints.MapGet("/", Handle).WithName("ListEvents").Produces<EventPage>()
           .Produces(StatusCodes.Status401Unauthorized).ProducesValidationProblem();
 
   private static async Task<IResult> Handle(ListEventsHandler handler, CancellationToken cancellationToken,
@@ -13,7 +13,7 @@ public static class ListEventsEndpoint
       DateTimeOffset? from = null, DateTimeOffset? until = null, int limit = 25, string? cursor = null)
   {
     var result = await handler.Handle(new HistoryFilter(projectId, sourceId, destinationId, status, from, until, limit), cursor, cancellationToken);
-    return result.Match<IResult>(page => Results.Ok(new EventPageResponse(page.Items, page.NextCursor)),
+    return result.Match<IResult>(page => Results.Ok(page),
         _ => Results.Unauthorized(),
         invalid => Results.ValidationProblem(new Dictionary<string, string[]> { ["filter"] = [invalid.Message] }));
   }

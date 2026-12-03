@@ -1032,7 +1032,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EventPageResponse"
+                  "$ref": "#/components/schemas/EventPage"
                 }
               }
             }
@@ -1074,7 +1074,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EventDetailResponse"
+                  "$ref": "#/components/schemas/GetEventEndpointResponse"
                 }
               }
             }
@@ -1300,7 +1300,63 @@
           }
         }
       },
-      "EventDetailResponse": {
+      "EventPage": {
+        "required": ["items", "nextCursor"],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventSummary"
+            }
+          },
+          "nextCursor": {
+            "type": ["null", "string"]
+          }
+        }
+      },
+      "EventSummary": {
+        "required": [
+          "id",
+          "projectId",
+          "sourceId",
+          "sourceName",
+          "receivedAt",
+          "contentType",
+          "deliveryCount"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceName": {
+            "type": "string"
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "contentType": {
+            "type": "string"
+          },
+          "deliveryCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          }
+        }
+      },
+      "GetEventEndpointResponse": {
         "required": [
           "id",
           "projectId",
@@ -1354,62 +1410,6 @@
             "items": {
               "$ref": "#/components/schemas/DeliverySummary"
             }
-          }
-        }
-      },
-      "EventPageResponse": {
-        "required": ["items", "nextCursor"],
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/EventSummary"
-            }
-          },
-          "nextCursor": {
-            "type": ["null", "string"]
-          }
-        }
-      },
-      "EventSummary": {
-        "required": [
-          "id",
-          "projectId",
-          "sourceId",
-          "sourceName",
-          "receivedAt",
-          "contentType",
-          "deliveryCount"
-        ],
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "projectId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "sourceId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "sourceName": {
-            "type": "string"
-          },
-          "receivedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "contentType": {
-            "type": "string"
-          },
-          "deliveryCount": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": ["integer", "string"],
-            "format": "int32"
           }
         }
       },

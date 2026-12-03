@@ -12,6 +12,9 @@ import { AuthService } from "../auth/auth.service";
     >
       <a routerLink="/" class="text-xl font-extrabold dark:text-off-white">DelivR</a>
       <div class="flex items-center gap-4">
+        <a routerLink="/events" class="font-bold text-violet-800 underline dark:text-violet-400"
+          >Events</a
+        >
         <span class="hidden text-right sm:grid"
           ><strong class="dark:text-off-white">{{ auth.user()?.fullName }}</strong
           ><small class="text-gray-500 dark:text-gray-300">{{ auth.user()?.email }}</small></span

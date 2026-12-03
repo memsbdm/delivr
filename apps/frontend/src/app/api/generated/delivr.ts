@@ -56,6 +56,14 @@ export interface CreateSourceEndpointRequest {
   name: string | null;
 }
 
+export interface DeliverySummary {
+  id: string;
+  destinationId: string;
+  destinationName: string;
+  status: string;
+  createdAt: string;
+}
+
 export interface DestinationResponse {
   id: string;
   projectId: string;
@@ -65,6 +73,39 @@ export interface DestinationResponse {
   isArchived: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export type EventDetailResponseHeaders = { [key: string]: string };
+
+export interface EventDetailResponse {
+  id: string;
+  projectId: string;
+  sourceId: string;
+  sourceName: string;
+  receivedAt: string;
+  contentType: string;
+  bodyBase64: string;
+  headers: EventDetailResponseHeaders;
+  /** @nullable */
+  idempotencyKey: string | null;
+  deliveries: DeliverySummary[];
+}
+
+export interface EventSummary {
+  id: string;
+  projectId: string;
+  sourceId: string;
+  sourceName: string;
+  receivedAt: string;
+  contentType: string;
+  /** @pattern ^-?(?:0|[1-9]\d*)$ */
+  deliveryCount: number | string;
+}
+
+export interface EventPageResponse {
+  items: EventSummary[];
+  /** @nullable */
+  nextCursor: string | null;
 }
 
 export interface GetMeEndpointResponse {
@@ -90,6 +131,11 @@ export interface HttpValidationProblemDetails {
   /** @nullable */
   instance?: string | null;
   errors?: HttpValidationProblemDetailsErrors;
+}
+
+export interface IngestEventEndpointResponse {
+  eventId: string;
+  duplicate: boolean;
 }
 
 export interface LoginEndpointRequest {
@@ -182,6 +228,18 @@ export type ListProjectsParams = {
 
 export type ListSourcesParams = {
   includeArchived: boolean;
+};
+
+export type ListEventsParams = {
+  projectId?: string;
+  sourceId?: string;
+  destinationId?: string;
+  status?: string;
+  from?: string;
+  until?: string;
+  /** @pattern ^-?(?:0|[1-9]\d*)$ */
+  limit?: number | string;
+  cursor?: string;
 };
 
 type AngularHttpParamValue = string | number | boolean | Array<string | number | boolean>;
@@ -1921,4 +1979,233 @@ export const injectRotateSourceRoutingKey = <
   );
 
   return injectMutation(() => rotateSourceRoutingKeyMutationOptions);
+};
+
+export const listEvents = (
+  http: HttpClient,
+  params?: ListEventsParams,
+  options?: { signal?: AbortSignal | null },
+): Promise<EventPageResponse> => {
+  const httpParams = params
+    ? new HttpParams({ fromObject: filterParams(params, new Set<string>([])) })
+    : undefined;
+  const url = `/api/events`;
+  const request$ = http.get<EventPageResponse>(url, { params: httpParams });
+  if (options?.signal) {
+    return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, "abort"))));
+  }
+  return lastValueFrom(request$);
+};
+
+export const getListEventsQueryKey = (params?: ListEventsParams) => {
+  return [`/api/events`, ...(params ? [params] : [])] as const;
+};
+
+export const getListEventsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listEvents>>,
+  TError = HttpValidationProblemDetails | void,
+>(
+  http: HttpClient,
+  params?: ListEventsParams,
+  options?: {
+    query?: Partial<CreateQueryOptions<Awaited<ReturnType<typeof listEvents>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListEventsQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listEvents>>> = ({ signal }) =>
+    listEvents(http, params, { signal, ...fetchOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
+    Awaited<ReturnType<typeof listEvents>>,
+    TError,
+    TData
+  >;
+};
+
+export type ListEventsQueryResult = NonNullable<Awaited<ReturnType<typeof listEvents>>>;
+export type ListEventsQueryError = HttpValidationProblemDetails | void;
+
+export function injectListEvents<
+  TData = Awaited<ReturnType<typeof listEvents>>,
+  TError = HttpValidationProblemDetails | void,
+>(
+  params?: ListEventsParams | (() => ListEventsParams | undefined),
+  options?:
+    | {
+        query?: Partial<CreateQueryOptions<Awaited<ReturnType<typeof listEvents>>, TError, TData>>;
+        fetch?: RequestInit;
+      }
+    | (() => {
+        query?: Partial<CreateQueryOptions<Awaited<ReturnType<typeof listEvents>>, TError, TData>>;
+        fetch?: RequestInit;
+      }),
+): CreateQueryResult<TData, TError> {
+  const http = inject(HttpClient);
+
+  const query = injectQuery(() => {
+    // Resolve params if getter function (for signal reactivity)
+    const _params = typeof params === "function" ? params() : params;
+    // Resolve options if getter function (for signal reactivity)
+    const _options = typeof options === "function" ? options() : options;
+    return getListEventsQueryOptions(http, _params, _options);
+  }) as CreateQueryResult<TData, TError>;
+
+  return query;
+}
+
+export const getEvent = (
+  http: HttpClient,
+  eventId: string,
+  options?: { signal?: AbortSignal | null },
+): Promise<EventDetailResponse> => {
+  const url = `/api/events/${eventId}`;
+  const request$ = http.get<EventDetailResponse>(url);
+  if (options?.signal) {
+    return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, "abort"))));
+  }
+  return lastValueFrom(request$);
+};
+
+export const getGetEventQueryKey = (eventId: string) => {
+  return [`/api/events/${eventId}`] as const;
+};
+
+export const getGetEventQueryOptions = <
+  TData = Awaited<ReturnType<typeof getEvent>>,
+  TError = void,
+>(
+  http: HttpClient,
+  eventId: string,
+  options?: {
+    query?: Partial<CreateQueryOptions<Awaited<ReturnType<typeof getEvent>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetEventQueryKey(eventId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getEvent>>> = ({ signal }) =>
+    getEvent(http, eventId, { signal, ...fetchOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: eventId !== null && eventId !== undefined,
+    ...queryOptions,
+  } as CreateQueryOptions<Awaited<ReturnType<typeof getEvent>>, TError, TData>;
+};
+
+export type GetEventQueryResult = NonNullable<Awaited<ReturnType<typeof getEvent>>>;
+export type GetEventQueryError = void;
+
+export function injectGetEvent<TData = Awaited<ReturnType<typeof getEvent>>, TError = void>(
+  eventId: string | (() => string),
+  options?:
+    | {
+        query?: Partial<CreateQueryOptions<Awaited<ReturnType<typeof getEvent>>, TError, TData>>;
+        fetch?: RequestInit;
+      }
+    | (() => {
+        query?: Partial<CreateQueryOptions<Awaited<ReturnType<typeof getEvent>>, TError, TData>>;
+        fetch?: RequestInit;
+      }),
+): CreateQueryResult<TData, TError> {
+  const http = inject(HttpClient);
+
+  const query = injectQuery(() => {
+    // Resolve params if getter function (for signal reactivity)
+    const _eventId = typeof eventId === "function" ? eventId() : eventId;
+    // Resolve options if getter function (for signal reactivity)
+    const _options = typeof options === "function" ? options() : options;
+    return getGetEventQueryOptions(http, _eventId, _options);
+  }) as CreateQueryResult<TData, TError>;
+
+  return query;
+}
+
+export const ingestEvent = (
+  http: HttpClient,
+  routingKey: string,
+  options?: { signal?: AbortSignal | null },
+): Promise<IngestEventEndpointResponse> => {
+  const url = `/ingress/${routingKey}`;
+  const request$ = http.post<IngestEventEndpointResponse>(url, undefined);
+  if (options?.signal) {
+    return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, "abort"))));
+  }
+  return lastValueFrom(request$);
+};
+
+export const getIngestEventMutationKey = () => ["ingestEvent"] as const;
+
+export const getIngestEventMutationOptions = <
+  TError = HttpValidationProblemDetails | void | ProblemDetails,
+  TContext = unknown,
+>(
+  http: HttpClient,
+  options?: {
+    mutation?: CreateMutationOptions<
+      Awaited<ReturnType<typeof ingestEvent>>,
+      TError,
+      IngestEventMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+): CreateMutationOptions<
+  Awaited<ReturnType<typeof ingestEvent>>,
+  TError,
+  IngestEventMutationVariables,
+  TContext
+> => {
+  const mutationKey = getIngestEventMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof ingestEvent>>,
+    IngestEventMutationVariables
+  > = (props) => {
+    const { routingKey } = props ?? {};
+
+    return ingestEvent(http, routingKey, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type IngestEventMutationResult = NonNullable<Awaited<ReturnType<typeof ingestEvent>>>;
+
+export type IngestEventMutationError = HttpValidationProblemDetails | void | ProblemDetails;
+export type IngestEventMutationVariables = { routingKey: string };
+
+export const injectIngestEvent = <
+  TError = HttpValidationProblemDetails | void | ProblemDetails,
+  TContext = unknown,
+>(options?: {
+  mutation?: CreateMutationOptions<
+    Awaited<ReturnType<typeof ingestEvent>>,
+    TError,
+    IngestEventMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): CreateMutationResult<
+  Awaited<ReturnType<typeof ingestEvent>>,
+  TError,
+  IngestEventMutationVariables,
+  TContext
+> => {
+  const http = inject(HttpClient);
+  const ingestEventMutationOptions = getIngestEventMutationOptions(http, options);
+
+  return injectMutation(() => ingestEventMutationOptions);
 };

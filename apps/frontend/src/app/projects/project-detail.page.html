@@ -32,6 +32,12 @@
       >
         {{ project.name }}
       </h1>
+      <a
+        routerLink="/events"
+        [queryParams]="{ projectId: project.id }"
+        class="mt-5 inline-block font-bold text-violet-800 underline dark:text-violet-400"
+        >View event history →</a
+      >
       <dl class="mt-8 grid gap-5 border-t border-gray-200 pt-6 sm:grid-cols-3 dark:border-gray-600">
         <div>
           <dt class="text-sm font-bold text-gray-500 dark:text-gray-300">Created</dt>

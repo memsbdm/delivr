@@ -3,6 +3,7 @@ using Delivr.Api.Authorization;
 using Delivr.Api.Cli;
 using Delivr.Api.Features.Auth;
 using Delivr.Api.Features.Destinations;
+using Delivr.Api.Features.Events;
 using Delivr.Api.Features.Projects;
 using Delivr.Api.Features.Routes;
 using Delivr.Api.Features.Sources;
@@ -10,6 +11,7 @@ using Delivr.Api.Health;
 using Delivr.Api.Observability;
 using Delivr.Application;
 using Delivr.Application.Abstractions.Authorization;
+using Delivr.Application.Features.Events;
 using Delivr.Infrastructure;
 using Delivr.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -22,6 +24,7 @@ var builder = WebApplication.CreateBuilder(isCreateUserCommand ? [] : args);
 
 builder.AddObservability();
 builder.Services.AddApplication();
+builder.Services.AddSingleton(builder.Configuration.GetSection("Ingress").Get<IngressLimits>() ?? new IngressLimits());
 builder.Services.AddOpenApi(options =>
 {
   options.CreateSchemaReferenceId = jsonTypeInfo => jsonTypeInfo.Type.DeclaringType is { } declaringType
@@ -89,6 +92,8 @@ api.MapDestinationEndpoints();
 api.MapProjectEndpoints();
 api.MapRouteEndpoints();
 api.MapSourceEndpoints();
+api.MapEventEndpoints();
+app.MapIngestEventEndpoint();
 
 if (!isOpenApiGeneration)
 {

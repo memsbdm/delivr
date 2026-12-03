@@ -28,6 +28,7 @@ public static class DependencyInjection
     services.AddScoped<ISourceRepository, SourceRepository>();
     services.AddScoped<IDestinationRepository, DestinationRepository>();
     services.AddScoped<IRouteRepository, RouteRepository>();
+    services.AddScoped<IEventRepository, EventRepository>();
     services.AddScoped<IPasswordHasher, PasswordHasher>();
     services.AddSingleton<ISigningSecretGenerator, SigningSecretGenerator>();
     services.AddSingleton<ISecretProtector, AesGcmSecretProtector>();

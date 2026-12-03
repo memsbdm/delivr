@@ -1,0 +1,176 @@
+<app-management-header />
+<main class="mx-auto max-w-6xl px-[clamp(1rem,5vw,4rem)] py-10 lg:py-16">
+  <a routerLink="/" class="font-bold text-violet-800 underline dark:text-violet-400">← Projects</a>
+  <div class="mt-6 flex flex-wrap items-center justify-between gap-4">
+    <div>
+      <h1 class="text-4xl font-bold tracking-tight">Event history</h1>
+      <p class="mt-3 text-gray-600 dark:text-gray-300">
+        Immutable content and the Delivery decisions made when it arrived.
+      </p>
+    </div>
+    <button
+      type="button"
+      class="rounded-ms border px-4 py-3 font-bold disabled:opacity-60"
+      [disabled]="history.isFetching()"
+      (click)="history.refetch()"
+    >
+      Refresh
+    </button>
+  </div>
+  <form
+    class="mt-8 grid gap-4 rounded-ms border border-gray-300 bg-off-white p-5 sm:grid-cols-2 lg:grid-cols-3 dark:border-gray-600 dark:bg-gray-800"
+    (submit)="$event.preventDefault(); apply()"
+  >
+    <label class="grid gap-2 font-bold"
+      >Project
+      <select
+        class="min-w-0 rounded border border-gray-400 bg-off-white p-3 text-gray-800"
+        [formField]="filters.projectId"
+        (change)="projectChanged()"
+      >
+        <option value="">All projects</option>
+        @for (project of projects.data() ?? []; track project.id) {
+          <option [value]="project.id">
+            {{ project.name }}{{ project.isArchived ? " (archived)" : "" }}
+          </option>
+        }
+      </select>
+    </label>
+    <label class="grid gap-2 font-bold"
+      >Source
+      <select
+        class="min-w-0 rounded border border-gray-400 bg-off-white p-3 text-gray-800"
+        [formField]="filters.sourceId"
+      >
+        <option value="">All sources</option>
+        @for (source of sources.data() ?? []; track source.id) {
+          <option [value]="source.id">{{ source.name }}</option>
+        }
+      </select>
+    </label>
+    <label class="grid gap-2 font-bold"
+      >Destination
+      <select
+        class="min-w-0 rounded border border-gray-400 bg-off-white p-3 text-gray-800"
+        [formField]="filters.destinationId"
+      >
+        <option value="">All destinations</option>
+        @for (destination of destinations.data() ?? []; track destination.id) {
+          <option [value]="destination.id">{{ destination.name }}</option>
+        }
+      </select>
+    </label>
+    <label class="grid gap-2 font-bold"
+      >Delivery status
+      <select
+        class="min-w-0 rounded border border-gray-400 bg-off-white p-3 text-gray-800"
+        [formField]="filters.status"
+      >
+        <option value="">All statuses</option>
+        <option value="Pending">Pending</option>
+      </select>
+    </label>
+    <label class="grid gap-2 font-bold"
+      >From (UTC, inclusive)<input
+        type="datetime-local"
+        class="min-w-0 rounded border border-gray-400 bg-off-white p-3 text-gray-800"
+        [formField]="filters.from"
+    /></label>
+    <label class="grid gap-2 font-bold"
+      >Until (UTC, exclusive)<input
+        type="datetime-local"
+        class="min-w-0 rounded border border-gray-400 bg-off-white p-3 text-gray-800"
+        [formField]="filters.until"
+    /></label>
+    <div class="sm:col-span-2 lg:col-span-3 flex flex-wrap items-center gap-4">
+      <button type="submit" class="rounded-ms bg-violet-800 px-5 py-3 font-bold text-off-white">
+        Apply filters
+      </button>
+      <p class="text-sm text-gray-600 dark:text-gray-300">
+        Choose a project to filter by Source or Destination. All times are UTC.
+      </p>
+    </div>
+    @if (
+      projects.isError() || (model().projectId && (sources.isError() || destinations.isError()))
+    ) {
+      <p class="sm:col-span-2 lg:col-span-3 text-red-800 dark:text-red-300" role="alert">
+        Some filter choices could not be loaded. Refresh the page to try again.
+      </p>
+    }
+  </form>
+  <section
+    class="mt-8 rounded-ms border border-gray-300 bg-off-white p-5 dark:border-gray-600 dark:bg-gray-800"
+    aria-label="Events"
+    [attr.aria-busy]="history.isFetching()"
+  >
+    @if (history.isPending()) {
+      <p role="status">Loading events…</p>
+    } @else if (history.isError()) {
+      <div role="alert">
+        <p>{{ events.errorMessage(history.error()) }}</p>
+        <button type="button" class="mt-3 font-bold underline" (click)="history.refetch()">
+          Try again
+        </button>
+      </div>
+    } @else if (history.data(); as page) {
+      @if (page.items.length === 0) {
+        <div class="py-12 text-center">
+          <h2 class="text-xl font-bold">No events found</h2>
+          <p class="mt-2 text-gray-600 dark:text-gray-300">
+            Send an Event to a Source URL, or change the filters.
+          </p>
+        </div>
+      } @else {
+        <ul class="divide-y divide-gray-300 dark:divide-gray-600">
+          @for (event of page.items; track event.id) {
+            <li>
+              <a
+                [routerLink]="['/events', event.id]"
+                class="flex flex-wrap items-center justify-between gap-4 rounded px-2 py-5 hover:bg-gray-100 focus-visible:outline-3 focus-visible:outline-violet-600 dark:hover:bg-gray-900"
+              >
+                <div class="min-w-0">
+                  <h2 class="font-bold text-violet-800 dark:text-violet-400">
+                    {{ event.sourceName }}
+                  </h2>
+                  <p class="mt-1 break-all font-mono text-xs">{{ event.id }}</p>
+                  <p class="mt-2 text-sm text-gray-600 dark:text-gray-300">
+                    {{ event.contentType }}
+                  </p>
+                </div>
+                <div class="text-sm">
+                  <p>{{ event.receivedAt | date: "medium" : "UTC" }} UTC</p>
+                  <p class="mt-2 font-bold">
+                    {{ event.deliveryCount }}
+                    {{ event.deliveryCount === 1 ? "Delivery" : "Deliveries" }} →
+                  </p>
+                </div>
+              </a>
+            </li>
+          }
+        </ul>
+      }
+      <nav
+        class="mt-5 flex items-center justify-between border-t border-gray-300 pt-5 dark:border-gray-600"
+        aria-label="History pages"
+      >
+        <button
+          type="button"
+          class="rounded border px-4 py-2 font-bold disabled:opacity-50"
+          [disabled]="cursors().length === 1 || history.isFetching()"
+          (click)="previous()"
+        >
+          Previous
+        </button>
+        <span class="text-sm">Page {{ cursors().length }}</span>
+        <button
+          type="button"
+          class="rounded border px-4 py-2 font-bold disabled:opacity-50"
+          [disabled]="!page.nextCursor || history.isFetching()"
+          (click)="next()"
+        >
+          Next
+        </button>
+      </nav>
+    }
+  </section>
+</main>

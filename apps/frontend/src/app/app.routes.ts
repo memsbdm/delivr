@@ -3,6 +3,18 @@ import { authenticatedGuard, anonymousGuard } from "./auth/auth.guard";
 
 export const routes: Routes = [
   {
+    path: "events/:eventId",
+    canActivate: [authenticatedGuard],
+    loadComponent: () =>
+      import("./events/event-detail.page").then((module) => module.EventDetailPage),
+  },
+  {
+    path: "events",
+    canActivate: [authenticatedGuard],
+    loadComponent: () =>
+      import("./events/event-history.page").then((module) => module.EventHistoryPage),
+  },
+  {
     path: "login",
     canActivate: [anonymousGuard],
     loadComponent: () => import("./auth/login.page").then((module) => module.LoginPage),

@@ -1,0 +1,7 @@
+@layer base {
+  /* The global reset assigns every element a color; restore inheritance in these views. */
+  :host main,
+  :host main :where(*) {
+    color: inherit;
+  }
+}

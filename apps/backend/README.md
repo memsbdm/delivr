@@ -53,6 +53,43 @@ Health probes are available at:
 - `/health/live` — the API process is running.
 - `/health/ready` — the API can connect to PostgreSQL.
 
+## Event ingress and history
+
+Send a raw body to the URL shown on a Source (`POST /ingress/{routingKey}`). The
+body may be JSON, text, or binary and is limited to 1 MiB, including streamed
+requests without a Content-Length. Content-Type is preserved (or defaults to
+`application/octet-stream` when absent). DelivR retains only `User-Agent`,
+`X-Event-Type`, and `X-Request-Id`; credentials, cookies, and provider signatures
+are not retained or forwarded. The total request header bounds default to 32
+headers and 16 KiB of UTF-8 header names and values, configurable through
+`Ingress:MaxHeaderCount` and `Ingress:MaxHeaderBytes`. Content-Type is bounded to
+256 characters.
+
+An optional `Idempotency-Key` contains 1–256 UTF-8 bytes without control characters.
+It is unique within its Source for the retained Event's lifetime. Reusing it
+returns the original Event, even if the new body differs. Requests without it
+always create a new Event. `202 Accepted` with `{ eventId, duplicate }` means the
+Event and every routed Delivery have committed in one PostgreSQL transaction.
+Only active routed Destinations are snapshotted; an Event with none is still
+accepted. Unknown, disabled, archived, expired, and revoked Source keys return
+the same empty `404`. The routing URL is a secret, not a claim that the original
+producer's signature was verified.
+
+The authenticated `GET /api/events` endpoint supports `projectId`, `sourceId`,
+`destinationId`, `status`, `from` (inclusive), `until` (exclusive), `limit`
+(1–100, default 25), and an opaque `cursor`. Periods use UTC instants. Destination
+and status filters apply to the same Delivery. Pages sort by reception time and
+Event ID descending. Use `nextCursor` for the next page; new Events do not shift
+an already issued cursor. `GET /api/events/{eventId}` returns exact bytes as
+Base64, safe headers, and the snapshotted Deliveries. Every read is scoped to the
+current persisted Organization, including archived configuration.
+
+The console's **Events** link opens this history through the generated Angular
+Query client. Detail offers raw UTF-8, formatted JSON when parsing succeeds, and
+exact Base64 bytes for binary content. Formatting never modifies stored data.
+Deliveries are initially `Pending`; outbound processing, Attempts, and retries
+belong to the next implementation slice (#8).
+
 ## Tests
 
 `Delivr.UnitTests` has no external dependencies. `Delivr.IntegrationTests` starts a disposable PostgreSQL 18 container and requires Docker.

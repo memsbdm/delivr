@@ -1,0 +1,135 @@
+<app-management-header />
+<main class="mx-auto max-w-6xl px-[clamp(1rem,5vw,4rem)] py-10 lg:py-16">
+  <a routerLink="/events" class="font-bold text-violet-800 underline dark:text-violet-400"
+    >← Event history</a
+  >
+  @if (detail.isPending()) {
+    <p class="mt-8" role="status">Loading event…</p>
+  } @else if (detail.isError()) {
+    <div class="mt-8 rounded border border-red-700 p-5" role="alert">
+      <h1 class="text-2xl font-bold">Event unavailable</h1>
+      <p class="mt-3">{{ events.errorMessage(detail.error()) }}</p>
+      <button type="button" class="mt-4 font-bold underline" (click)="detail.refetch()">
+        Try again
+      </button>
+    </div>
+  } @else if (detail.data(); as event) {
+    <div class="mt-6">
+      <p class="font-bold text-violet-800 dark:text-violet-400">{{ event.sourceName }}</p>
+      <h1 class="mt-2 text-4xl font-bold tracking-tight">Event detail</h1>
+      <p class="mt-3 break-all font-mono text-sm">{{ event.id }}</p>
+    </div>
+    <dl
+      class="mt-8 grid gap-5 rounded-ms border border-gray-300 bg-off-white p-5 sm:grid-cols-3 dark:border-gray-600 dark:bg-gray-800"
+    >
+      <div>
+        <dt class="text-sm font-bold text-gray-600 dark:text-gray-300">Received (UTC)</dt>
+        <dd class="mt-2">{{ event.receivedAt | date: "medium" : "UTC" }}</dd>
+      </div>
+      <div>
+        <dt class="text-sm font-bold text-gray-600 dark:text-gray-300">Content-Type</dt>
+        <dd class="mt-2 break-all">{{ event.contentType }}</dd>
+      </div>
+      <div>
+        <dt class="text-sm font-bold text-gray-600 dark:text-gray-300">Idempotency Key</dt>
+        <dd class="mt-2 break-all">{{ event.idempotencyKey ?? "Not supplied" }}</dd>
+      </div>
+    </dl>
+    <section
+      class="mt-8 rounded-ms border border-gray-300 bg-off-white p-5 dark:border-gray-600 dark:bg-gray-800"
+      aria-labelledby="body-title"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <h2 id="body-title" class="text-2xl font-bold">Retained body</h2>
+        <div class="flex flex-wrap gap-2" role="group" aria-label="Body presentation">
+          <button
+            type="button"
+            class="rounded border px-3 py-2 font-bold aria-pressed:bg-violet-800 aria-pressed:text-off-white disabled:opacity-50"
+            [attr.aria-pressed]="view() === 'raw'"
+            [disabled]="body().text === null"
+            (click)="view.set('raw')"
+          >
+            Raw UTF-8
+          </button>
+          <button
+            type="button"
+            class="rounded border px-3 py-2 font-bold aria-pressed:bg-violet-800 aria-pressed:text-off-white disabled:opacity-50"
+            [attr.aria-pressed]="view() === 'json'"
+            [disabled]="body().formatted === null"
+            (click)="view.set('json')"
+          >
+            Formatted JSON
+          </button>
+          <button
+            type="button"
+            class="rounded border px-3 py-2 font-bold aria-pressed:bg-violet-800 aria-pressed:text-off-white"
+            [attr.aria-pressed]="view() === 'base64'"
+            (click)="view.set('base64')"
+          >
+            Exact bytes (Base64)
+          </button>
+        </div>
+      </div>
+      @if (body().text === null && view() !== "base64") {
+        <p class="mt-5">
+          This body is not valid UTF-8. Choose Exact bytes (Base64) to inspect binary content.
+        </p>
+      } @else {
+        <pre
+          class="mt-5 max-h-96 overflow-auto rounded bg-gray-100 p-4 text-sm whitespace-pre-wrap break-all dark:bg-gray-900"
+          tabindex="0"
+          role="region"
+          aria-label="Retained Event body"
+          >{{ displayedBody() }}</pre>
+      }
+      <p class="mt-3 text-sm text-gray-600 dark:text-gray-300">
+        Formatting is for display only. The retained bytes are never rewritten.
+      </p>
+    </section>
+    <section
+      class="mt-8 rounded-ms border border-gray-300 bg-off-white p-5 dark:border-gray-600 dark:bg-gray-800"
+      aria-labelledby="headers-title"
+    >
+      <h2 id="headers-title" class="text-2xl font-bold">Safe headers</h2>
+      <dl class="mt-4 grid gap-3">
+        @for (header of event.headers | keyvalue; track header.key) {
+          <div>
+            <dt class="font-mono text-sm font-bold">{{ header.key }}</dt>
+            <dd class="mt-1 break-all">{{ header.value }}</dd>
+          </div>
+        } @empty {
+          <p>No allowlisted headers were supplied.</p>
+        }
+      </dl>
+    </section>
+    <section
+      class="mt-8 rounded-ms border border-gray-300 bg-off-white p-5 dark:border-gray-600 dark:bg-gray-800"
+      aria-labelledby="deliveries-title"
+    >
+      <h2 id="deliveries-title" class="text-2xl font-bold">Deliveries</h2>
+      <p class="mt-3 text-sm text-gray-600 dark:text-gray-300">
+        Routes were snapshotted at acceptance. Later route changes do not rewrite this history.
+      </p>
+      <ul class="mt-5 grid gap-4">
+        @for (delivery of event.deliveries; track delivery.id) {
+          <li class="rounded border border-gray-300 p-4 dark:border-gray-600">
+            <div class="flex flex-wrap justify-between gap-3">
+              <h3 class="font-bold">{{ delivery.destinationName }}</h3>
+              <span class="rounded-full bg-amber-100 px-3 py-1 text-sm font-bold text-amber-900">{{
+                delivery.status
+              }}</span>
+            </div>
+            <p class="mt-3 break-all font-mono text-xs">{{ delivery.id }}</p>
+            <p class="mt-3 text-sm">
+              Created {{ delivery.createdAt | date: "medium" : "UTC" }} UTC
+            </p>
+          </li>
+        } @empty {
+          <li class="rounded border border-dashed p-5">
+            No active Routes at acceptance. This Event is still retained.
+          </li>
+        }
+      </ul>
+    </section>
+  }
+</main>

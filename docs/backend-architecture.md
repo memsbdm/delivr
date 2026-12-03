@@ -67,6 +67,9 @@ Attempts, with delays around 5 s, 30 s, 2 min, 10 min, 1 h, 4 h, and 12 h, each 
 Valid `Retry-After` delta-seconds or HTTP dates override that delay, clamped to 1 s–24 h.
 Responses in the 2xx range succeed; network errors, timeout, 408, 429, and 5xx retry. All other
 responses fail, including redirects, which are never followed automatically.
+Once HTTP response headers are received, their status remains authoritative even if reading the
+diagnostic body times out or fails. Such failures are recorded as `response_timeout` or
+`response_network`, with the partial excerpt, without turning a 2xx or permanent 4xx into a retry.
 
 The optional sequential processor runs inside the API host when `Delivery:Enabled=true`
 (`Delivery__Enabled=true` in environment variables). It is **disabled by default** until the

@@ -118,7 +118,7 @@
         and must deduplicate using the Delivery identifier.
       </p>
       <ul class="mt-5 grid gap-4">
-        @for (delivery of event.deliveries; track delivery.id) {
+        @for (delivery of deliveries(); track delivery.id) {
           <li class="rounded border border-gray-300 p-4 dark:border-gray-600">
             <div class="flex flex-wrap justify-between gap-3">
               <h3 class="font-bold">{{ delivery.destinationName }}</h3>
@@ -169,14 +169,15 @@
                     }
                   </dl>
                   @if (attempt.responseExcerptBase64) {
-                    @let excerpt = responseExcerpt(attempt.responseExcerptBase64);
-                    <p class="mt-3 text-sm font-bold">Response excerpt · {{ excerpt.label }}</p>
+                    <p class="mt-3 text-sm font-bold">
+                      Response excerpt · {{ attempt.excerpt.label }}
+                    </p>
                     <pre
                       class="mt-2 max-h-48 overflow-auto rounded bg-gray-100 p-3 text-sm whitespace-pre-wrap break-all dark:bg-gray-900"
                       tabindex="0"
                       role="region"
                       [attr.aria-label]="'Response excerpt for Attempt ' + attempt.number"
-                      >{{ excerpt.text }}</pre>
+                      >{{ attempt.excerpt.text }}</pre>
                   }
                 </li>
               } @empty {

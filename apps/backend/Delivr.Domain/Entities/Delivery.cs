@@ -43,7 +43,8 @@ public sealed class Delivery
     if (Status != "Processing") throw new InvalidOperationException("Delivery is not processing.");
     var now = clock.GetUtcNow();
     Attempts[^1].Finish(now, statusCode, error, headers, excerpt);
-    var retryable = error is not null || statusCode is null or 408 or 429 or >= 500 and <= 599;
+    // A received HTTP status is authoritative; an incomplete diagnostic body must not resend a 2xx or 4xx.
+    var retryable = statusCode is null or 408 or 429 or >= 500 and <= 599;
     Status = retryable ? Attempts.Count < 8 ? "Retrying" : "Failed"
         : statusCode is >= 200 and <= 299 ? "Delivered" : "Failed";
     NextAttemptAt = Status == "Retrying"

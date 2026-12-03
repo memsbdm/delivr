@@ -45,12 +45,12 @@ public sealed class HttpOutboundDelivery(HttpClient client, IOptions<DeliveryOpt
     }
     catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
     {
-      return new(statusCode, "timeout", headers, excerpt[..length], retryAfter);
+      return new(statusCode, statusCode.HasValue ? "response_timeout" : "timeout", headers, excerpt[..length], retryAfter);
     }
     catch (Exception exception) when (exception is HttpRequestException or IOException)
     {
       cancellationToken.ThrowIfCancellationRequested();
-      return new(statusCode, "network", headers, excerpt[..length], retryAfter);
+      return new(statusCode, statusCode.HasValue ? "response_network" : "network", headers, excerpt[..length], retryAfter);
     }
   }
 }

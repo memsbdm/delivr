@@ -1,4 +1,5 @@
 using Delivr.Application.Abstractions.Outbound;
+using Delivr.Domain.Entities;
 using Delivr.Infrastructure;
 using Delivr.Infrastructure.Outbound;
 using Delivr.IntegrationTests.Infrastructure;
@@ -12,20 +13,14 @@ namespace Delivr.IntegrationTests.Outbound;
 public sealed class HttpOutboundDeliveryTests
 {
   [Theory]
-  [InlineData(false, null)]
-  [InlineData(true, null)]
-  [InlineData(true, 2)]
-  public async Task DefaultAndConfiguredTimeoutIncludeResponseBodyReading(bool sendHeaders, int? timeoutSeconds)
+  [InlineData(null)]
+  [InlineData(2)]
+  public async Task DefaultAndConfiguredTimeoutBoundAReceiverThatNeverSendsHeaders(int? timeoutSeconds)
   {
     var clock = new FakeTimeProvider();
     var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     await using var receiver = await ControlledReceiver.Start(async context =>
     {
-      if (sendHeaders)
-      {
-        context.Response.StatusCode = 503;
-        await context.Response.StartAsync();
-      }
       entered.SetResult();
       await Task.Delay(Timeout.InfiniteTimeSpan, context.RequestAborted);
     });
@@ -38,7 +33,43 @@ public sealed class HttpOutboundDeliveryTests
     clock.Advance(TimeSpan.FromSeconds(1));
     var response = await sending.WaitAsync(TimeSpan.FromSeconds(5));
     Assert.Equal("timeout", response.Error);
+    Assert.Null(response.StatusCode);
     Assert.Empty(response.Excerpt);
+  }
+
+  [Theory]
+  [InlineData(200, false, "Delivered")]
+  [InlineData(400, false, "Failed")]
+  [InlineData(200, true, "Delivered")]
+  [InlineData(400, true, "Failed")]
+  public async Task IncompleteDiagnosticBodyPreservesTerminalStatusAndPartialExcerpt(int statusCode, bool disconnect, string expected)
+  {
+    await using var receiver = await ControlledReceiver.Start(async context =>
+    {
+      context.Response.StatusCode = statusCode;
+      context.Response.ContentLength = 100;
+      await context.Response.WriteAsync("A");
+      await context.Response.Body.FlushAsync();
+      if (disconnect)
+      {
+        await Task.Delay(TimeSpan.FromMilliseconds(100), context.RequestAborted);
+        context.Abort();
+      }
+      else await Task.Delay(Timeout.InfiniteTimeSpan, context.RequestAborted);
+    });
+    await using var services = Services(receiver, TimeProvider.System, 5);
+    var delivery = new Delivery(Guid.NewGuid(), Guid.NewGuid(), TimeProvider.System.GetUtcNow());
+    delivery.Start(TimeProvider.System);
+    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+    var response = await services.GetRequiredService<IOutboundDelivery>().Send(
+        new(delivery.Id, delivery.EventId, receiver.Url, [], "text/plain"), deadline.Token);
+    Assert.Equal(statusCode, response.StatusCode);
+    Assert.Equal(disconnect ? "response_network" : "response_timeout", response.Error);
+    Assert.Equal(new byte[] { 65 }, response.Excerpt);
+    delivery.Complete(TimeProvider.System, response.StatusCode, response.Error, response.Headers,
+        response.Excerpt, response.RetryAfter, 0.5);
+    Assert.Equal(expected, delivery.Status);
+    Assert.Null(delivery.NextAttemptAt);
   }
 
   [Fact]

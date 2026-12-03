@@ -11,8 +11,18 @@ public sealed class Attempt
   public int? StatusCode { get; private set; }
   public string Outcome { get; private set; } = "Started";
   public string? Error { get; private set; }
-  public Dictionary<string, string> ResponseHeaders { get; private set; } = [];
-  public byte[] ResponseExcerpt { get; private set; } = [];
+  private Dictionary<string, string> _responseHeaders = [];
+  private byte[] _responseExcerpt = [];
+  public Dictionary<string, string> ResponseHeaders
+  {
+    get => new(_responseHeaders);
+    private set => _responseHeaders = value;
+  }
+  public byte[] ResponseExcerpt
+  {
+    get => _responseExcerpt.ToArray();
+    private set => _responseExcerpt = value;
+  }
 
   internal Attempt(Guid deliveryId, int number, DateTimeOffset startedAt)
   {

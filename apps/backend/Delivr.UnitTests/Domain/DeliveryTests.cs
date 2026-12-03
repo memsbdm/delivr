@@ -31,6 +31,39 @@ public sealed class DeliveryTests
     Assert.Throws<InvalidOperationException>(() => delivery.Complete(clock, code, null, [], [], null, 0.5));
   }
 
+  [Theory]
+  [InlineData(200, "response_timeout", "Delivered")]
+  [InlineData(400, "response_timeout", "Failed")]
+  [InlineData(200, "response_network", "Delivered")]
+  [InlineData(400, "response_network", "Failed")]
+  public void DiagnosticCaptureFailureDoesNotOverrideTheReceivedStatus(int code, string error, string expected)
+  {
+    var clock = new Clock();
+    var delivery = new Delivery(Guid.NewGuid(), Guid.NewGuid(), clock.Now);
+    delivery.Start(clock);
+    delivery.Complete(clock, code, error, [], [65], null, 0.5);
+    Assert.Equal(expected, delivery.Status);
+    Assert.Null(delivery.NextAttemptAt);
+    Assert.Equal(error, Assert.Single(delivery.Attempts).Error);
+  }
+
+  [Fact]
+  public void CompletedDiagnosticsCannotBeChangedThroughInputsOrReturnedCollections()
+  {
+    var clock = new Clock();
+    var delivery = new Delivery(Guid.NewGuid(), Guid.NewGuid(), clock.Now);
+    var attempt = delivery.Start(clock);
+    Dictionary<string, string> headers = new() { ["content-type"] = "text/plain" };
+    byte[] excerpt = [65, 66];
+    delivery.Complete(clock, 200, null, headers, excerpt, null, 0.5);
+    headers.Clear();
+    excerpt[0] = 0;
+    attempt.ResponseHeaders.Clear();
+    attempt.ResponseExcerpt[1] = 0;
+    Assert.Equal("text/plain", attempt.ResponseHeaders["content-type"]);
+    Assert.Equal(new byte[] { 65, 66 }, attempt.ResponseExcerpt);
+  }
+
   [Fact]
   public void EightAttemptsUseTheGlobalScheduleAndCannotStartEarlyOrAfterExhaustion()
   {

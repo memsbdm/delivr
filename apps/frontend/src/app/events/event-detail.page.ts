@@ -23,19 +23,15 @@ export class EventDetailPage {
   protected readonly body = computed(() => {
     const encoded = this.detail.data()?.bodyBase64;
     if (encoded === undefined) return { text: null, formatted: null };
-    const bytes = Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0));
+    const text = decodeUtf8(encoded);
+    if (text === null) return { text: null, formatted: null };
+    let formatted: string | null = null;
     try {
-      const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-      let formatted: string | null = null;
-      try {
-        formatted = formatJson(text);
-      } catch {
-        /* Not every Event is JSON. */
-      }
-      return { text, formatted };
+      formatted = formatJson(text);
     } catch {
-      return { text: null, formatted: null };
+      /* Not every Event is JSON. */
     }
+    return { text, formatted };
   });
   protected readonly displayedBody = computed(() =>
     this.view() === "base64"
@@ -45,13 +41,29 @@ export class EventDetailPage {
         : this.body().text,
   );
 
-  protected responseExcerpt(encoded: string): { label: string; text: string } {
-    const bytes = Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0));
-    try {
-      return { label: "UTF-8", text: new TextDecoder("utf-8", { fatal: true }).decode(bytes) };
-    } catch {
-      return { label: "Base64 (binary or incomplete UTF-8)", text: encoded };
-    }
+  protected readonly deliveries = computed(() =>
+    (this.detail.data()?.deliveries ?? []).map((delivery) => ({
+      ...delivery,
+      attempts: delivery.attempts.map((attempt) => {
+        const text = decodeUtf8(attempt.responseExcerptBase64);
+        return {
+          ...attempt,
+          excerpt: {
+            label: text === null ? "Base64 (binary or incomplete UTF-8)" : "UTF-8",
+            text: text ?? attempt.responseExcerptBase64,
+          },
+        };
+      }),
+    })),
+  );
+}
+
+function decodeUtf8(encoded: string): string | null {
+  const bytes = Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0));
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return null;
   }
 }
 

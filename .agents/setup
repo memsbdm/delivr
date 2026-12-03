@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+SECONDS=0
+export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$HOME/.dotnet/tools:$PATH"
+export DOTNET_CLI_TELEMETRY_OPTOUT=1
+export DOTNET_NOLOGO=1
+
+echo "[$SECONDS s] Preparing system tools"
+packages=()
+command -v setfacl >/dev/null || packages+=(acl)
+docker compose version >/dev/null 2>&1 || packages+=(docker-compose-plugin)
+if ((${#packages[@]})); then
+  sudo apt-get update -qq
+  sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${packages[@]}"
+fi
+
+echo "[$SECONDS s] Installing toolchains"
+if ! command -v mise >/dev/null; then
+  curl --compressed -fsSL https://mise.run | sh
+fi
+mise trust "$PWD/mise.toml"
+# Match the Node major used by CI without changing developers' local tool pins.
+mise use --global node@24
+mise install
+mise reshim
+eval "$(mise env --shell bash)"
+
+# Amp preserves PATH additions in shared snapshots; no interactive mise activation needed.
+profile_line='export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$HOME/.dotnet/tools:$PATH"'
+if ! grep -Fqx "$profile_line" "$HOME/.bash_profile" 2>/dev/null; then
+  printf '\n%s\n' "$profile_line" >> "$HOME/.bash_profile"
+fi
+
+echo "[$SECONDS s] Restoring JavaScript dependencies"
+mise exec node@24 -- pnpm install --frozen-lockfile
+
+echo "[$SECONDS s] Restoring .NET dependencies"
+dotnet restore apps/backend/Delivr.slnx
+if ! dotnet tool list --global | grep -Eq '^dotnet-ef[[:space:]]+10\.'; then
+  dotnet tool install --global dotnet-ef --version '10.0.*'
+fi
+
+echo "[$SECONDS s] Preparing Docker and the integration-test database image"
+sudo systemctl enable --now docker
+sudo setfacl -m "u:$(id -un):rw" /var/run/docker.sock
+if ! docker image inspect postgres:18-alpine >/dev/null 2>&1; then
+  docker pull postgres:18-alpine
+fi
+
+.agents/resume
+echo "[$SECONDS s] Orb setup complete"

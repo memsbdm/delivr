@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Shared snapshots retain PATH entries, but not other profile changes. Restore the
+# complete mise environment (including DOTNET_ROOT) for new login shells.
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+marker="# DelivR orb toolchain environment"
+if ! grep -Fqx "$marker" "$HOME/.bash_profile" 2>/dev/null; then
+  cat >> "$HOME/.bash_profile" <<EOF
+
+$marker
+if [[ -z "\${DELIVR_ORB_ENV_LOADED:-}" && ( "\$PWD" == "$repo_root" || "\$PWD" == "$repo_root/"* ) ]]; then
+  export DELIVR_ORB_ENV_LOADED=1
+  eval "\$("\$HOME/.local/bin/mise" env --shell bash)"
+fi
+EOF
+fi
+
+# The daemon is systemd-owned; never reinstall dependencies when an orb wakes.
+sudo systemctl start docker
+sudo setfacl -m "u:$(id -un):rw" /var/run/docker.sock
+docker info --format 'Docker {{.ServerVersion}} ready'

@@ -13,6 +13,10 @@ public sealed record DestinationUrl
 
   private DestinationUrl(string value) => Value = value;
 
+  // Historical configuration stays readable when network policy tightens.
+  // This does not authorize an outbound request; the transport validates again.
+  public static DestinationUrl Restore(string value) => new(value);
+
   public static OneOf<DestinationUrl, InvalidDestinationUrl> Create(string? value)
   {
     var trimmed = value?.Trim();

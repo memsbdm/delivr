@@ -26,6 +26,44 @@ public sealed class DeliveryRepositoryTests(PostgreSqlFixture postgreSql)
   private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero));
 
   [Fact]
+  public async Task UpgradeKeepsPreviouslyAcceptedUnsafeDestinationsReadableAndDoesNotStarveOtherWork()
+  {
+    await Seed(2, 2);
+    Guid blockedDestinationId;
+    await using (var db = Context())
+    {
+      var migrator = db.GetService<IMigrator>();
+      await migrator.MigrateAsync("20261203183128_AddDeliveryLeases");
+      blockedDestinationId = await db.Destinations.OrderBy(value => value.Id).Select(value => value.Id).FirstAsync();
+      // This public Azure platform address was accepted by the pre-#10 URL policy.
+      await db.Database.ExecuteSqlInterpolatedAsync($"""
+          UPDATE "Destinations" SET "Url" = 'https://168.63.129.16/webhook' WHERE "Id" = {blockedDestinationId}
+          """);
+      await migrator.MigrateAsync();
+    }
+    var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+    {
+      ["ConnectionStrings:Delivr"] = postgreSql.ConnectionString
+    }).Build();
+    var collection = new ServiceCollection().AddLogging().AddApplication().AddInfrastructure(configuration);
+    collection.AddSingleton<TimeProvider>(_clock);
+    collection.AddSingleton<Delivr.Application.Abstractions.Security.ISecretProtector>(ControlledReceiver.SecretProtector);
+    await using var services = collection.BuildServiceProvider();
+    await using (var scope = services.CreateAsyncScope())
+      Assert.True(await scope.ServiceProvider.GetRequiredService<Delivr.Application.Features.Deliveries.ProcessDeliveryHandler>()
+          .Handle(CancellationToken.None));
+    await using var read = Context();
+    var blocked = await read.Deliveries.Include(value => value.Attempts).Include(value => value.Destination)
+        .SingleAsync(value => value.DestinationId == blockedDestinationId);
+    Assert.Equal("https://168.63.129.16/webhook", blocked.Destination.Url.Value);
+    Assert.Equal("Retrying", blocked.Status);
+    Assert.Equal("destination_blocked", Assert.Single(blocked.Attempts).Error);
+    var next = await Repository(read).StartNext(CancellationToken.None);
+    Assert.NotNull(next);
+    Assert.NotEqual(blockedDestinationId, next.DestinationId);
+  }
+
+  [Fact]
   public async Task CapacityIsRecheckedWhenAnotherClaimCommitsAfterTheCandidateSnapshot()
   {
     await Seed(2);

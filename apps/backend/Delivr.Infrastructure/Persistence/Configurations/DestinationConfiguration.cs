@@ -17,7 +17,7 @@ public sealed class DestinationConfiguration : IEntityTypeConfiguration<Destinat
         .HasMaxLength(DestinationName.MaxLength)
         .IsRequired();
     builder.Property(destination => destination.Url)
-        .HasConversion(url => url.Value, value => DestinationUrl.Create(value).AsT0)
+        .HasConversion(url => url.Value, value => DestinationUrl.Restore(value))
         .HasMaxLength(DestinationUrl.MaxLength)
         .IsRequired();
     builder.Property(destination => destination.EncryptedSigningSecret).IsRequired();

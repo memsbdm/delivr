@@ -91,6 +91,10 @@ services or leak signed payloads. Update the configured URL rather than relying
 on redirects. Blocked destinations have no HTTP status and the normalized error
 `destination_blocked`; they consume the bounded retry budget without network I/O.
 
+Stored URLs remain readable if a later policy rejects them. Workers record a
+blocked Attempt instead of failing to load the Destination and starving the queue;
+creation and edits still require a URL that passes the current policy.
+
 The processor remains opt-in (`Delivery__Enabled=true`). Apply the
 `AddDestinationSigningSecretRotation` migration explicitly before deploying this
 version; existing current secrets are preserved. Configure the shared encryption

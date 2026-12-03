@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Delivr.Application;
 using Delivr.Application.Abstractions.Outbound;
 using Delivr.Domain.Entities;
@@ -8,6 +9,7 @@ using Delivr.Infrastructure.Persistence;
 using Delivr.Infrastructure.Persistence.Repositories;
 using Delivr.IntegrationTests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
@@ -22,6 +24,83 @@ namespace Delivr.IntegrationTests.Persistence;
 public sealed class DeliveryRepositoryTests(PostgreSqlFixture postgreSql)
 {
   private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero));
+
+  [Fact]
+  public async Task CapacityIsRecheckedWhenAnotherClaimCommitsAfterTheCandidateSnapshot()
+  {
+    await Seed(2);
+    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+    await using var gate = Context();
+    await gate.Database.OpenConnectionAsync(deadline.Token);
+    await gate.Database.ExecuteSqlRawAsync("SELECT pg_advisory_lock(9009)", deadline.Token);
+    await using var delayed = Context(new SnapshotGate());
+    var claiming = Repository(delayed, 1).StartNext(deadline.Token);
+    try
+    {
+      // PostgreSQL has taken this statement's snapshot before blocking on the advisory gate.
+      while (await gate.Database.SqlQuery<int>($"""
+          SELECT count(*)::int AS "Value" FROM pg_stat_activity
+          WHERE wait_event = 'advisory' AND query LIKE '%claim_snapshot_gate%'
+          """).SingleAsync(deadline.Token) == 0)
+        await Task.Delay(10, deadline.Token);
+      await using var winner = Context();
+      Assert.NotNull(await Repository(winner, 1).StartNext(deadline.Token));
+    }
+    finally
+    {
+      await gate.Database.ExecuteSqlRawAsync("SELECT pg_advisory_unlock(9009)", CancellationToken.None);
+    }
+    Assert.Null(await claiming);
+    Assert.Equal(1, await gate.Attempts.CountAsync(deadline.Token));
+  }
+
+  [Theory]
+  [InlineData(true)]
+  [InlineData(false)]
+  public async Task CompletionAndRecoveryCannotBothFinalizeTheSameAttempt(bool completionWins)
+  {
+    await Seed(1);
+    var pause = new ReadGate(completionWins ? "AS \"Value\"" : "LIMIT 32 FOR UPDATE SKIP LOCKED");
+    await using var completingDb = completionWins ? Context(pause) : Context();
+    var completing = Repository(completingDb);
+    var delivery = (await completing.StartNext(CancellationToken.None))!;
+    _clock.Advance(TimeSpan.FromSeconds(completionWins ? 59 : 60));
+    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+    await using var recoveringDb = completionWins ? Context() : Context(pause);
+    var recovering = Repository(recoveringDb);
+    var first = completionWins
+        ? completing.Complete(delivery, new(204, null, [], [], null), deadline.Token)
+        : Recover();
+    try
+    {
+      await pause.Entered.Task.WaitAsync(deadline.Token);
+      if (completionWins)
+      {
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Null(await recovering.StartNext(deadline.Token));
+        await using var during = Context();
+        var inFlight = await during.Deliveries.Include(value => value.Attempts).SingleAsync(deadline.Token);
+        Assert.Equal("Processing", inFlight.Status);
+        Assert.Equal("Started", Assert.Single(inFlight.Attempts).Outcome);
+      }
+      else Assert.False(await completing.Complete(delivery, new(200, null, [], [], null), deadline.Token));
+    }
+    finally
+    {
+      pause.Release.TrySetResult();
+    }
+    Assert.True(await first);
+    await using var read = Context();
+    var persisted = await read.Deliveries.Include(value => value.Attempts).SingleAsync(deadline.Token);
+    Assert.Equal(completionWins ? "Delivered" : "Retrying", persisted.Status);
+    Assert.Equal(completionWins ? "Response" : "Abandoned", Assert.Single(persisted.Attempts).Outcome);
+
+    async Task<bool> Recover()
+    {
+      Assert.Null(await recovering.StartNext(deadline.Token));
+      return true;
+    }
+  }
 
   [Fact]
   public async Task ConcurrentRecoveryIncludesLegacyClaimsAndStopsAfterEightAbandonedAttempts()
@@ -253,8 +332,46 @@ public sealed class DeliveryRepositoryTests(PostgreSqlFixture postgreSql)
   private DeliveryRepository Repository(AppDbContext db, int destinationLimit = 2) =>
       new(db, _clock, Options.Create(new DeliveryOptions { MaxConcurrencyPerDestination = destinationLimit }));
 
-  private AppDbContext Context() => new(new DbContextOptionsBuilder<AppDbContext>()
-      .UseNpgsql(postgreSql.ConnectionString).Options);
+  private AppDbContext Context(DbCommandInterceptor? interceptor = null)
+  {
+    var options = new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(postgreSql.ConnectionString);
+    if (interceptor is not null) options.AddInterceptors(interceptor);
+    return new(options.Options);
+  }
+
+  // These gates only arrange real PostgreSQL interleavings; assertions use repository results/history.
+  private sealed class SnapshotGate : DbCommandInterceptor
+  {
+    public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
+        CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+    {
+      command.CommandText = command.CommandText.Replace("SELECT p.* FROM \"Destinations\" p", """
+          WITH claim_snapshot_gate AS MATERIALIZED (SELECT pg_advisory_xact_lock(9009))
+          SELECT p.* FROM "Destinations" p CROSS JOIN claim_snapshot_gate
+          """, StringComparison.Ordinal);
+      return ValueTask.FromResult(result);
+    }
+  }
+
+  private sealed class ReadGate(string statement) : DbCommandInterceptor
+  {
+    public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public override async ValueTask<InterceptionResult> DataReaderClosingAsync(DbCommand command,
+        DataReaderClosingEventData eventData, InterceptionResult result)
+    {
+      if (command.CommandText.Contains(statement, StringComparison.Ordinal))
+      {
+        // Finish the statement first, so an implicit transaction cannot masquerade as
+        // a transaction spanning the ownership check and the subsequent writes.
+        await eventData.DataReader.CloseAsync();
+        Entered.TrySetResult();
+        await Release.Task.WaitAsync(TimeSpan.FromSeconds(10));
+      }
+      return result;
+    }
+  }
 
   private async Task Seed(int deliveries, int destinations = 1)
   {

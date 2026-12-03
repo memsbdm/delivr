@@ -4,6 +4,35 @@ namespace Delivr.UnitTests.Domain;
 
 public sealed class DeliveryTests
 {
+  [Fact]
+  public void ExpiredLeaseAbandonsTheAttemptAndConsumesTheRetryBudget()
+  {
+    var clock = new Clock();
+    var delivery = new Delivery(Guid.NewGuid(), Guid.NewGuid(), clock.Now);
+    double[] delays = [5, 30, 120, 600, 3600, 14400, 43200];
+    for (var index = 0; index < 8; index++)
+    {
+      var attempt = delivery.Start(clock, TimeSpan.FromMinutes(1));
+      Assert.NotNull(delivery.LeaseToken);
+      Assert.Equal(clock.Now.AddMinutes(1), delivery.LeaseExpiresAt);
+      Assert.Throws<InvalidOperationException>(() => delivery.Abandon(clock, 0.5));
+      clock.Now = clock.Now.AddMinutes(1);
+      delivery.Abandon(clock, 0.5);
+      Assert.Equal("Abandoned", attempt.Outcome);
+      Assert.Equal("lease_expired", attempt.Error);
+      Assert.Equal(60000, attempt.DurationMs);
+      Assert.Null(delivery.LeaseToken);
+      Assert.Null(delivery.LeaseExpiresAt);
+      if (index == 7) break;
+      Assert.Equal(clock.Now.AddSeconds(delays[index]), delivery.NextAttemptAt);
+      Assert.Throws<InvalidOperationException>(() => delivery.Start(clock, TimeSpan.FromMinutes(1)));
+      clock.Now = delivery.NextAttemptAt!.Value;
+    }
+    Assert.Equal("Failed", delivery.Status);
+    Assert.Null(delivery.NextAttemptAt);
+    Assert.Equal(8, delivery.Attempts.Count);
+  }
+
   [Theory]
   [InlineData(200, "Delivered")]
   [InlineData(299, "Delivered")]
@@ -19,7 +48,7 @@ public sealed class DeliveryTests
   {
     var clock = new Clock();
     var delivery = new Delivery(Guid.NewGuid(), Guid.NewGuid(), clock.GetUtcNow());
-    var attempt = delivery.Start(clock);
+    var attempt = delivery.Start(clock, TimeSpan.FromMinutes(1));
     Assert.Equal("Processing", delivery.Status);
     Assert.Equal("Started", attempt.Outcome);
     clock.Now = clock.Now.AddMilliseconds(125);
@@ -40,7 +69,7 @@ public sealed class DeliveryTests
   {
     var clock = new Clock();
     var delivery = new Delivery(Guid.NewGuid(), Guid.NewGuid(), clock.Now);
-    delivery.Start(clock);
+    delivery.Start(clock, TimeSpan.FromMinutes(1));
     delivery.Complete(clock, code, error, [], [65], null, 0.5);
     Assert.Equal(expected, delivery.Status);
     Assert.Null(delivery.NextAttemptAt);
@@ -52,7 +81,7 @@ public sealed class DeliveryTests
   {
     var clock = new Clock();
     var delivery = new Delivery(Guid.NewGuid(), Guid.NewGuid(), clock.Now);
-    var attempt = delivery.Start(clock);
+    var attempt = delivery.Start(clock, TimeSpan.FromMinutes(1));
     Dictionary<string, string> headers = new() { ["content-type"] = "text/plain" };
     byte[] excerpt = [65, 66];
     delivery.Complete(clock, 200, null, headers, excerpt, null, 0.5);
@@ -72,17 +101,17 @@ public sealed class DeliveryTests
     double[] delays = [5, 30, 120, 600, 3600, 14400, 43200];
     for (var index = 0; index < 8; index++)
     {
-      delivery.Start(clock);
+      delivery.Start(clock, TimeSpan.FromMinutes(1));
       delivery.Complete(clock, 503, null, [], [], null, 0.5);
       if (index == 7) break;
       Assert.Equal(clock.Now.AddSeconds(delays[index]), delivery.NextAttemptAt);
-      Assert.Throws<InvalidOperationException>(() => delivery.Start(clock));
+      Assert.Throws<InvalidOperationException>(() => delivery.Start(clock, TimeSpan.FromMinutes(1)));
       clock.Now = delivery.NextAttemptAt!.Value;
     }
     Assert.Equal("Failed", delivery.Status);
     Assert.Null(delivery.NextAttemptAt);
     Assert.Equal(8, delivery.Attempts.Count);
-    Assert.Throws<InvalidOperationException>(() => delivery.Start(clock));
+    Assert.Throws<InvalidOperationException>(() => delivery.Start(clock, TimeSpan.FromMinutes(1)));
   }
 
   [Theory]
@@ -99,7 +128,7 @@ public sealed class DeliveryTests
   {
     var clock = new Clock();
     var delivery = new Delivery(Guid.NewGuid(), Guid.NewGuid(), clock.Now);
-    delivery.Start(clock);
+    delivery.Start(clock, TimeSpan.FromMinutes(1));
     delivery.Complete(clock, 429, null, [], [], retryAfter, jitter);
     Assert.Equal(clock.Now.AddSeconds(seconds), delivery.NextAttemptAt);
   }

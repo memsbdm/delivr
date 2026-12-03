@@ -13,6 +13,8 @@ public sealed class Delivery
   public string Status { get; private set; } = "Pending";
   public DateTimeOffset CreatedAt { get; private set; }
   public DateTimeOffset? NextAttemptAt { get; private set; }
+  public Guid? LeaseToken { get; private set; }
+  public DateTimeOffset? LeaseExpiresAt { get; private set; }
   public List<Attempt> Attempts { get; private set; } = [];
 
   private static readonly int[] Delays = [5, 30, 120, 600, 3600, 14400, 43200];
@@ -25,15 +27,18 @@ public sealed class Delivery
     NextAttemptAt = createdAt;
   }
 
-  public Attempt Start(TimeProvider clock)
+  public Attempt Start(TimeProvider clock, TimeSpan leaseDuration)
   {
     var now = clock.GetUtcNow();
     if (Status is not ("Pending" or "Retrying") || NextAttemptAt > now || Attempts.Count >= 8)
       throw new InvalidOperationException("Delivery is not due.");
+    if (leaseDuration <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(leaseDuration));
     var attempt = new Attempt(Id, Attempts.Count + 1, now);
     Attempts.Add(attempt);
     Status = "Processing";
     NextAttemptAt = null;
+    LeaseToken = Guid.NewGuid();
+    LeaseExpiresAt = now.Add(leaseDuration);
     return attempt;
   }
 
@@ -49,6 +54,20 @@ public sealed class Delivery
         : statusCode is >= 200 and <= 299 ? "Delivered" : "Failed";
     NextAttemptAt = Status == "Retrying"
         ? now.Add(RetryDelay(now, retryAfter, jitter)) : null;
+    LeaseToken = null;
+    LeaseExpiresAt = null;
+  }
+
+  public void Abandon(TimeProvider clock, double jitter)
+  {
+    var now = clock.GetUtcNow();
+    if (Status != "Processing" || LeaseExpiresAt > now)
+      throw new InvalidOperationException("Delivery lease has not expired.");
+    Attempts.Single(value => value.FinishedAt == null).Abandon(now);
+    Status = Attempts.Count < 8 ? "Retrying" : "Failed";
+    NextAttemptAt = Status == "Retrying" ? now.Add(RetryDelay(now, null, jitter)) : null;
+    LeaseToken = null;
+    LeaseExpiresAt = null;
   }
 
   private TimeSpan RetryDelay(DateTimeOffset now, string? retryAfter, double jitter)

@@ -34,7 +34,11 @@ public static class DependencyInjection
     services.AddScoped<IDeliveryRepository, DeliveryRepository>();
     services.AddOptions<DeliveryOptions>().Bind(configuration.GetSection("Delivery"))
         .Validate(options => options.Timeout > TimeSpan.Zero && options.Timeout <= TimeSpan.FromMinutes(5),
-            "Delivery timeout must be greater than zero and at most five minutes.").ValidateOnStart();
+            "Delivery timeout must be greater than zero and at most five minutes.")
+        .Validate(options => options.LeaseDuration > options.Timeout,
+            "Delivery lease duration must exceed the HTTP timeout.")
+        .Validate(options => options.MaxConcurrency > 0 && options.MaxConcurrencyPerDestination > 0,
+            "Delivery concurrency limits must be positive.").ValidateOnStart();
     services.AddHttpClient<IOutboundDelivery, HttpOutboundDelivery>(client => client.Timeout = Timeout.InfiniteTimeSpan)
         .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
         {

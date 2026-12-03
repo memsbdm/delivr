@@ -86,6 +86,12 @@ namespace Delivr.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("EventId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTimeOffset?>("LeaseExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("LeaseToken")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTimeOffset?>("NextAttemptAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -96,11 +102,13 @@ namespace Delivr.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("DestinationId");
-
                     b.HasIndex("EventId", "DestinationId");
 
+                    b.HasIndex("Status", "LeaseExpiresAt");
+
                     b.HasIndex("Status", "NextAttemptAt");
+
+                    b.HasIndex("DestinationId", "Status", "LeaseExpiresAt");
 
                     b.ToTable("Deliveries");
                 });

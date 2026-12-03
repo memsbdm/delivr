@@ -59,7 +59,7 @@ public sealed class HttpOutboundDeliveryTests
     });
     await using var services = Services(receiver, TimeProvider.System, 5);
     var delivery = new Delivery(Guid.NewGuid(), Guid.NewGuid(), TimeProvider.System.GetUtcNow());
-    delivery.Start(TimeProvider.System);
+    delivery.Start(TimeProvider.System, TimeSpan.FromMinutes(1));
     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
     var response = await services.GetRequiredService<IOutboundDelivery>().Send(
         new(delivery.Id, delivery.EventId, receiver.Url, [], "text/plain"), deadline.Token);

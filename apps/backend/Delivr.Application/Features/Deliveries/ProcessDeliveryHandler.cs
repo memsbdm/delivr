@@ -3,7 +3,7 @@ using Delivr.Application.Abstractions.Persistence;
 
 namespace Delivr.Application.Features.Deliveries;
 
-public sealed class ProcessDeliveryHandler(IDeliveryRepository deliveries, IOutboundDelivery outbound, TimeProvider clock)
+public sealed class ProcessDeliveryHandler(IDeliveryRepository deliveries, IOutboundDelivery outbound)
 {
   public async Task<bool> Handle(CancellationToken cancellationToken)
   {
@@ -11,9 +11,7 @@ public sealed class ProcessDeliveryHandler(IDeliveryRepository deliveries, IOutb
     if (delivery is null) return false;
     var response = await outbound.Send(new(delivery.Id, delivery.EventId, delivery.Destination.Url.Value,
         delivery.Event.Body, delivery.Event.ContentType), cancellationToken);
-    delivery.Complete(clock, response.StatusCode, response.Error, response.Headers, response.Excerpt,
-        response.RetryAfter, Random.Shared.NextDouble());
-    await deliveries.Save(cancellationToken);
+    await deliveries.Complete(delivery, response, cancellationToken);
     return true;
   }
 }

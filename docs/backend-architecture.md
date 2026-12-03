@@ -59,7 +59,7 @@ An endpoint defines its request shape, creates an application command, invokes a
 
 `Delivr.IntegrationTests` covers EF Core mappings, repository behavior, migrations, constraints, interceptors, and PostgreSQL-specific behavior against a disposable PostgreSQL container. Do not replace database integration tests with an in-memory fake or a different database engine.
 
-## Delivery execution (issue #8)
+## Delivery execution (issues #8–#9)
 
 `ProcessDeliveryHandler` processes one due Delivery, commits its Started Attempt before HTTP I/O,
 then records the result and the domain-owned transition. Delivery retries are capped at eight
@@ -71,13 +71,39 @@ Once HTTP response headers are received, their status remains authoritative even
 diagnostic body times out or fails. Such failures are recorded as `response_timeout` or
 `response_network`, with the partial excerpt, without turning a 2xx or permanent 4xx into a retry.
 
-The optional sequential processor runs inside the API host when `Delivery:Enabled=true`
-(`Delivery__Enabled=true` in environment variables). It is **disabled by default** until the
-multi-worker queue and connection-time SSRF protection in issues #9 and #10 are available.
-Use only one processor against controlled receivers in this intermediate slice. Processing
-Deliveries interrupted by a crash or shutdown retain their unfinished Attempt; automatic recovery,
-leases, and fencing are intentionally deferred to #9. Outbound signatures are deferred to #10.
+The optional processor runs inside the API host when `Delivery:Enabled=true`
+(`Delivery__Enabled=true` in environment variables). It remains **disabled by default** until
+connection-time SSRF protection and outbound signatures in #10 are available. Use controlled
+receivers only in this intermediate slice. Multiple worker replicas can safely share the queue.
 The CLI `create-user` and OpenAPI generation do not start the processor.
+
+Each processing lane claims one due Delivery with `FOR UPDATE SKIP LOCKED`, persists its
+Started Attempt, unique lease token, and expiration, and commits before HTTP I/O. Short Destination
+row locks serialize capacity checks across replicas; a fresh READ COMMITTED count after acquiring
+that lock prevents snapshot races. Saturated or locked Destinations do not block other receivers.
+Completion locks and verifies the current, unexpired token before persisting the domain transition
+and Attempt together. Late results are discarded without changing history.
+
+Before claiming, workers recover at most 32 expired leases using `SKIP LOCKED`, including legacy
+#8 Processing rows without a lease and work whose Destination was subsequently archived. Recovery
+marks the unfinished Attempt `Abandoned` (`lease_expired`), consumes its attempt budget, and
+schedules the normal jittered retry from recovery time, or fails after the eighth Attempt.
+It does not immediately retransmit or reset history. At-least-once and unordered delivery still
+apply: the receiver may have acted before the previous worker crashed.
+
+Deployment-wide `Delivery` settings (use `__` instead of `:` for environment variables):
+
+| Setting | Default | Scope |
+| --- | --- | --- |
+| `MaxConcurrency` | `8` | Maximum simultaneous calls per worker process |
+| `MaxConcurrencyPerDestination` | `2` | Maximum live leases per Destination across all workers |
+| `LeaseDuration` | `00:01:00` | Lease lifetime; must exceed `Timeout` |
+
+Both concurrency limits must be positive, and all replicas must use the same Destination limit.
+Leases are not renewed: HTTP is bounded by the shorter timeout. A suspended or partitioned worker
+can still cause a duplicate after lease expiry; fencing protects durable results, not remote effects.
+During upgrade from #8, stop the old processor before migrating and starting the new workers:
+the old implementation does not honor lease tokens. Runtime role separation remains in #17.
 
 `Delivery:Timeout` defaults to `00:00:10`, accepts positive durations up to five minutes, and covers
 both HTTP headers and response body reads through `TimeProvider`. Requests preserve the exact Event

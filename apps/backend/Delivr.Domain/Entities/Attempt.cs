@@ -44,5 +44,11 @@ public sealed class Attempt
     ResponseExcerpt = excerpt.Take(4096).ToArray();
   }
 
+  internal void Abandon(DateTimeOffset now)
+  {
+    Finish(now, null, "lease_expired", [], []);
+    Outcome = "Abandoned";
+  }
+
   private Attempt() { }
 }

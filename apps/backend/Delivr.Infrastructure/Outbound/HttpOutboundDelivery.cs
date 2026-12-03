@@ -1,12 +1,21 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using Delivr.Application.Abstractions.Outbound;
+using Delivr.Application.Abstractions.Security;
+using Delivr.Domain.ValueObjects;
 using Microsoft.Extensions.Options;
 
 namespace Delivr.Infrastructure.Outbound;
 
-public sealed class HttpOutboundDelivery(HttpClient client, IOptions<DeliveryOptions> options, TimeProvider clock) : IOutboundDelivery
+public sealed class HttpOutboundDelivery(HttpClient client, IOptions<DeliveryOptions> options, TimeProvider clock,
+    ISecretProtector protector) : IOutboundDelivery
 {
   public async Task<DeliveryResponse> Send(OutboundMessage message, CancellationToken cancellationToken)
   {
+    cancellationToken.ThrowIfCancellationRequested();
+    if (DestinationUrl.Create(message.Url).IsT1)
+      return new(null, "destination_blocked", [], [], null);
     using var timeout = new CancellationTokenSource(options.Value.Timeout, clock);
     using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
     using var request = new HttpRequestMessage(HttpMethod.Post, message.Url);
@@ -15,7 +24,30 @@ public sealed class HttpOutboundDelivery(HttpClient client, IOptions<DeliveryOpt
     request.Headers.UserAgent.ParseAdd("DelivR/0.1");
     request.Headers.Add("DelivR-Delivery-Id", message.DeliveryId.ToString());
     request.Headers.Add("DelivR-Event-Id", message.EventId.ToString());
-    request.Headers.Add("DelivR-Timestamp", clock.GetUtcNow().ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture));
+    var timestamp = clock.GetUtcNow().ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+    request.Headers.Add("DelivR-Timestamp", timestamp);
+    request.Headers.Add("webhook-id", message.DeliveryId.ToString());
+    request.Headers.Add("webhook-timestamp", timestamp);
+    if (message.SigningSecrets.Count == 0) throw new InvalidOperationException("A signing secret is required.");
+    var prefix = Encoding.UTF8.GetBytes($"{message.DeliveryId}.{timestamp}.");
+    var signatures = new List<string>();
+    foreach (var secret in message.SigningSecrets)
+    {
+      var plaintext = protector.Unprotect(secret);
+      var key = Convert.FromBase64String(plaintext["whsec_".Length..]);
+      try
+      {
+        using var hmac = IncrementalHash.CreateHMAC(HashAlgorithmName.SHA256, key);
+        hmac.AppendData(prefix);
+        hmac.AppendData(message.Body);
+        signatures.Add($"v1,{Convert.ToBase64String(hmac.GetHashAndReset())}");
+      }
+      finally
+      {
+        CryptographicOperations.ZeroMemory(key);
+      }
+    }
+    request.Headers.Add("webhook-signature", string.Join(' ', signatures));
     int? statusCode = null;
     Dictionary<string, string> headers = [];
     string? retryAfter = null;
@@ -46,6 +78,10 @@ public sealed class HttpOutboundDelivery(HttpClient client, IOptions<DeliveryOpt
     catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
     {
       return new(statusCode, statusCode.HasValue ? "response_timeout" : "timeout", headers, excerpt[..length], retryAfter);
+    }
+    catch (HttpRequestException exception) when (exception.InnerException is BlockedDestinationException)
+    {
+      return new(null, "destination_blocked", [], [], null);
     }
     catch (Exception exception) when (exception is HttpRequestException or IOException)
     {

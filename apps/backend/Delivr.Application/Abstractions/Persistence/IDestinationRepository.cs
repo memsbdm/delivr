@@ -1,3 +1,4 @@
+using Delivr.Application.Abstractions.Security;
 using Delivr.Domain.Entities;
 
 namespace Delivr.Application.Abstractions.Persistence;
@@ -9,4 +10,7 @@ public interface IDestinationRepository
   Task<bool> ProjectIsActive(Guid organizationId, Guid projectId, CancellationToken cancellationToken);
   Task Add(Destination destination, CancellationToken cancellationToken);
   Task Update(Destination destination, CancellationToken cancellationToken);
+  Task<IReadOnlyList<ProtectedSecret>> GetSigningSecrets(Guid destinationId, DateTimeOffset now, CancellationToken cancellationToken);
+  Task<Destination?> RotateSigningSecret(Guid organizationId, Guid projectId, Guid destinationId,
+      ProtectedSecret secret, DateTimeOffset? previousSecretExpiresAt, CancellationToken cancellationToken);
 }

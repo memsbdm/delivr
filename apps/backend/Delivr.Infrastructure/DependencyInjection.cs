@@ -39,11 +39,15 @@ public static class DependencyInjection
             "Delivery lease duration must exceed the HTTP timeout.")
         .Validate(options => options.MaxConcurrency > 0 && options.MaxConcurrencyPerDestination > 0,
             "Delivery concurrency limits must be positive.").ValidateOnStart();
+    services.AddSingleton<PublicHttpsConnector>();
     services.AddHttpClient<IOutboundDelivery, HttpOutboundDelivery>(client => client.Timeout = Timeout.InfiniteTimeSpan)
-        .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+        .ConfigurePrimaryHttpMessageHandler(provider => new SocketsHttpHandler
         {
           AllowAutoRedirect = false,
           UseCookies = false,
+          UseProxy = false,
+          PooledConnectionLifetime = TimeSpan.Zero,
+          ConnectCallback = provider.GetRequiredService<PublicHttpsConnector>().Connect,
           MaxResponseHeadersLength = 16
         })
         .RemoveAllLoggers();

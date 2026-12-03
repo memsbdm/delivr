@@ -72,9 +72,12 @@ diagnostic body times out or fails. Such failures are recorded as `response_time
 `response_network`, with the partial excerpt, without turning a 2xx or permanent 4xx into a retry.
 
 The optional processor runs inside the API host when `Delivery:Enabled=true`
-(`Delivery__Enabled=true` in environment variables). It remains **disabled by default** until
-connection-time SSRF protection and outbound signatures in #10 are available. Use controlled
-receivers only in this intermediate slice. Multiple worker replicas can safely share the queue.
+(`Delivery__Enabled=true` in environment variables). It remains **disabled by default** and
+requires the shared signing-secret encryption keys before activation. Outbound requests use
+Standard Webhooks v1 signatures and connection-time SSRF protection, including fresh DNS
+validation and IP-pinned sockets on every Attempt; redirects are never followed. See
+[outbound webhook security](outbound-webhooks.md) for rotation and receiver verification.
+Multiple worker replicas can safely share the queue.
 The CLI `create-user` and OpenAPI generation do not start the processor.
 
 Each processing lane claims one due Delivery with `FOR UPDATE SKIP LOCKED`, persists its

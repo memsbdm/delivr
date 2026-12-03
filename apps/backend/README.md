@@ -48,6 +48,10 @@ Destination signing secrets use the separately configured versioned AES-256 key 
 
 The credentials in `compose.yml` are intended for local development only. Use a secret manager in production.
 
+Outbound Deliveries use Standard Webhooks v1 signatures and connection-time SSRF
+protection. See [outbound webhook security](../../docs/outbound-webhooks.md) for
+the rotation API, activation prerequisites, and runnable receiver verification examples.
+
 Health probes are available at:
 
 - `/health/live` — the API process is running.

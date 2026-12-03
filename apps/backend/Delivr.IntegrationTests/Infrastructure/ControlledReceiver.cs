@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using Delivr.Application.Abstractions.Security;
+using Delivr.Infrastructure.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -9,11 +11,20 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Delivr.IntegrationTests.Infrastructure;
 
 public sealed class ControlledReceiver : IAsyncDisposable
 {
+  public const string SigningSecret = "whsec_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
+  public static ISecretProtector SecretProtector { get; } = new AesGcmSecretProtector(Options.Create(new SecretEncryptionOptions
+  {
+    ActiveKeyVersion = "test",
+    Keys = new Dictionary<string, string> { ["test"] = Convert.ToBase64String(new byte[32]) }
+  }));
+  public static IReadOnlyList<ProtectedSecret> SigningSecrets => [SecretProtector.Protect(SigningSecret)];
+
   private readonly WebApplication _app;
   private readonly X509Certificate2 _certificate;
   public string Url { get; }

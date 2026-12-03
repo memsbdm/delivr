@@ -1,4 +1,5 @@
 using Delivr.Application.Abstractions.Persistence;
+using Delivr.Application.Abstractions.Security;
 using Delivr.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -38,4 +39,38 @@ public sealed class DestinationRepository(AppDbContext dbContext) : IDestination
 
   public Task Update(Destination destination, CancellationToken cancellationToken) =>
       dbContext.SaveChangesAsync(cancellationToken);
+
+  public async Task<IReadOnlyList<ProtectedSecret>> GetSigningSecrets(
+      Guid destinationId, DateTimeOffset now, CancellationToken cancellationToken)
+  {
+    // Do not use the Destination tracked during claim: rotation may have committed since then.
+    var destination = await dbContext.Destinations.AsNoTracking()
+        .SingleAsync(value => value.Id == destinationId, cancellationToken);
+    var secrets = new List<ProtectedSecret> { new(destination.EncryptedSigningSecret, destination.EncryptionKeyVersion) };
+    if (destination.PreviousSigningSecretExpiresAt > now)
+      secrets.Add(new(destination.PreviousEncryptedSigningSecret!, destination.PreviousEncryptionKeyVersion!));
+    return secrets;
+  }
+
+  public async Task<Destination?> RotateSigningSecret(Guid organizationId, Guid projectId, Guid destinationId,
+      ProtectedSecret secret, DateTimeOffset? previousSecretExpiresAt, CancellationToken cancellationToken)
+  {
+    await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+    // Serialize rotations so an overlapping rotation cannot resurrect a revoked secret.
+    var selected = await dbContext.Destinations.FromSqlInterpolated($"""
+        SELECT d.* FROM "Destinations" d
+        JOIN "Projects" p ON p."Id" = d."ProjectId"
+        WHERE d."Id" = {destinationId} AND d."ProjectId" = {projectId}
+          AND p."OrganizationId" = {organizationId}
+        FOR UPDATE OF d
+        """).ToListAsync(cancellationToken);
+    var destination = selected.SingleOrDefault();
+    if (destination is null) return null;
+    // Also refresh a previously tracked Destination while holding the row lock.
+    await dbContext.Entry(destination).ReloadAsync(cancellationToken);
+    destination.RotateSigningSecret(secret.Ciphertext, secret.KeyVersion, previousSecretExpiresAt);
+    await dbContext.SaveChangesAsync(cancellationToken);
+    await transaction.CommitAsync(cancellationToken);
+    return destination;
+  }
 }

@@ -12,6 +12,7 @@ public static class Endpoints
     destinations.MapCreateDestinationEndpoint();
     destinations.MapUpdateDestinationEndpoint();
     destinations.MapArchiveDestinationEndpoint();
+    destinations.MapRotateDestinationSigningSecretEndpoint();
     return destinations;
   }
 }

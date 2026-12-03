@@ -1,8 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text;
+using Delivr.Api.Features.Destinations;
 using Delivr.Api.Features.Events;
 using Delivr.Application.Abstractions.Outbound;
+using Delivr.Application.Abstractions.Persistence;
+using Delivr.Application.Abstractions.Security;
 using Delivr.Application.Features.Deliveries;
 using Delivr.Domain.Entities;
 using Delivr.Domain.ValueObjects;
@@ -28,6 +32,97 @@ namespace Delivr.IntegrationTests.Api;
 public sealed class EventApiTests(PostgreSqlFixture postgreSql)
 {
   [Fact]
+  public async Task SigningSecretRotationIsScopedBoundedAndShownOnlyOnce()
+  {
+    await using var factory = await CreateFactory();
+    var source = await Seed(factory);
+    var other = await Seed(factory, "other@example.com");
+    Guid destinationId;
+    Guid otherDestinationId;
+    await using (var scope = factory.Services.CreateAsyncScope())
+    {
+      var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+      destinationId = await db.Destinations.Where(value => value.ProjectId == source.ProjectId).Select(value => value.Id).SingleAsync();
+      otherDestinationId = await db.Destinations.Where(value => value.ProjectId == other.ProjectId).Select(value => value.Id).SingleAsync();
+    }
+    var path = $"/api/projects/{source.ProjectId}/destinations/{destinationId}";
+    string? signatureHeader = null;
+    string? webhookId = null;
+    string? timestamp = null;
+    await using var receiver = await ControlledReceiver.Start(context =>
+    {
+      signatureHeader = context.Request.Headers["webhook-signature"].ToString();
+      webhookId = context.Request.Headers["webhook-id"].ToString();
+      timestamp = context.Request.Headers["webhook-timestamp"].ToString();
+      context.Response.StatusCode = 204;
+      return Task.CompletedTask;
+    });
+    var clock = (FakeTimeProvider)factory.Services.GetRequiredService<TimeProvider>();
+    using var transportFactory = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+    {
+      services.AddSingleton<TimeProvider>(clock);
+      services.AddHttpClient<IOutboundDelivery, HttpOutboundDelivery>().ConfigurePrimaryHttpMessageHandler(receiver.Connect);
+    }));
+    await using var workerScope = transportFactory.Services.CreateAsyncScope();
+    var destinations = workerScope.ServiceProvider.GetRequiredService<IDestinationRepository>();
+    // Keep a stale tracked Destination throughout rotation and revocation.
+    _ = await destinations.GetById((await workerScope.ServiceProvider.GetRequiredService<AppDbContext>().Projects
+        .SingleAsync(value => value.Id == source.ProjectId)).OrganizationId, source.ProjectId, destinationId, CancellationToken.None);
+    var deliveryId = Guid.NewGuid();
+    async Task AssertSignatures(params string[] expectedSecrets)
+    {
+      var secrets = await destinations.GetSigningSecrets(destinationId, clock.GetUtcNow(), CancellationToken.None);
+      var result = await workerScope.ServiceProvider.GetRequiredService<IOutboundDelivery>().Send(
+          new(deliveryId, Guid.NewGuid(), receiver.Url, [0, 255, 65], "application/octet-stream", secrets), CancellationToken.None);
+      Assert.Equal(204, result.StatusCode);
+      Assert.Equal(deliveryId.ToString(), webhookId);
+      Assert.Equal(clock.GetUtcNow().ToUnixTimeSeconds().ToString(), timestamp);
+      var signed = Encoding.UTF8.GetBytes($"{webhookId}.{timestamp}.").Concat(new byte[] { 0, 255, 65 }).ToArray();
+      var expected = expectedSecrets.Select(secret => "v1," + Convert.ToBase64String(
+          HMACSHA256.HashData(Convert.FromBase64String(secret[6..]), signed))).Order().ToArray();
+      Assert.Equal(expected, signatureHeader!.Split(' ').Order().ToArray());
+    }
+    await AssertSignatures(ControlledReceiver.SigningSecret);
+    using var client = factory.CreateClient();
+    Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync($"{path}/rotate-signing-secret", new { overlapHours = 1 })).StatusCode);
+    await Login(client);
+    Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync(
+        $"/api/projects/{other.ProjectId}/destinations/{otherDestinationId}/rotate-signing-secret", new { overlapHours = 1 })).StatusCode);
+    foreach (var hours in new[] { 0, 169 })
+      Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync($"{path}/rotate-signing-secret", new { overlapHours = hours })).StatusCode);
+    var response = await client.PostAsJsonAsync($"{path}/rotate-signing-secret", new { overlapHours = 1 });
+    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    Assert.True(response.Headers.CacheControl?.NoStore);
+    var rotation = (await response.Content.ReadFromJsonAsync<RotateDestinationSigningSecretEndpoint.Response>())!;
+    var newSecret = rotation.SigningSecret;
+    Assert.Equal(clock.GetUtcNow().AddHours(1), rotation.PreviousSecretExpiresAt);
+    Assert.StartsWith("whsec_", newSecret);
+    Assert.NotEqual(ControlledReceiver.SigningSecret, newSecret);
+    Assert.DoesNotContain(newSecret, await client.GetStringAsync(path));
+    Assert.DoesNotContain("encryptedSigningSecret", await client.GetStringAsync(path), StringComparison.OrdinalIgnoreCase);
+    await AssertSignatures(newSecret, ControlledReceiver.SigningSecret);
+    clock.Advance(TimeSpan.FromHours(1) - TimeSpan.FromSeconds(1));
+    await AssertSignatures(newSecret, ControlledReceiver.SigningSecret);
+    clock.Advance(TimeSpan.FromSeconds(1));
+    await AssertSignatures(newSecret);
+
+    var concurrent = await Task.WhenAll(Enumerable.Range(0, 2).Select(async _ =>
+    {
+      var rotated = await client.PostAsJsonAsync($"{path}/rotate-signing-secret", new { overlapHours = 168 });
+      Assert.Equal(HttpStatusCode.OK, rotated.StatusCode);
+      return (await rotated.Content.ReadFromJsonAsync<RotateDestinationSigningSecretEndpoint.Response>())!.SigningSecret;
+    }));
+    await AssertSignatures(concurrent);
+    var revoked = await client.PostAsJsonAsync($"{path}/rotate-signing-secret", new { });
+    Assert.Equal(HttpStatusCode.OK, revoked.StatusCode);
+    var replacement = (await revoked.Content.ReadFromJsonAsync<RotateDestinationSigningSecretEndpoint.Response>())!;
+    Assert.Null(replacement.PreviousSecretExpiresAt);
+    await AssertSignatures(replacement.SigningSecret);
+    Assert.Equal(HttpStatusCode.OK, (await client.DeleteAsync(path)).StatusCode);
+    Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync($"{path}/rotate-signing-secret", new { overlapHours = 1 })).StatusCode);
+  }
+
+  [Fact]
   public async Task DeliveryPreservesContentAndPersistsAttemptsBeforeIoAndAcrossRetry()
   {
     await using var factory = await CreateFactory();
@@ -48,6 +143,8 @@ public sealed class EventApiTests(PostgreSqlFixture postgreSql)
       Assert.False(context.Request.Headers.ContainsKey("X-Event-Type"));
       Assert.False(context.Request.Headers.ContainsKey("Cookie"));
       Assert.StartsWith("DelivR/", context.Request.Headers.UserAgent.ToString());
+      Assert.Equal((await db.Deliveries.SingleAsync()).Id.ToString(), context.Request.Headers["webhook-id"]);
+      Assert.StartsWith("v1,", context.Request.Headers["webhook-signature"].ToString());
       context.Response.StatusCode = ++received == 1 ? 429 : 204;
       if (received == 1)
       {
@@ -325,8 +422,9 @@ public sealed class EventApiTests(PostgreSqlFixture postgreSql)
     var projects = scope.ServiceProvider.GetRequiredService<Delivr.Application.Abstractions.Persistence.IProjectRepository>();
     Assert.True(await projects.TryCreate(project, CancellationToken.None));
     var source = new Source(project.Id, SourceName.Create("Invoices").AsT0, RoutingKey.Generate());
+    var secret = ControlledReceiver.SecretProtector.Protect(ControlledReceiver.SigningSecret);
     var destination = new Destination(project.Id, DestinationName.Create("Accounting").AsT0,
-        DestinationUrl.Create("https://example.com/webhook").AsT0, [1], "v1");
+        DestinationUrl.Create("https://example.com/webhook").AsT0, secret.Ciphertext, secret.KeyVersion);
     context.Add(new User(organization.Id, FullName.Create("Fictional Owner").AsT0, Email.Create(email).AsT0,
         new PasswordHasher().Hash("secret123")));
     context.AddRange(source, destination, new Route(project.Id, source.Id, destination.Id));
@@ -342,6 +440,7 @@ public sealed class EventApiTests(PostgreSqlFixture postgreSql)
       builder.UseSetting("ConnectionStrings:Delivr", connectionString);
       builder.ConfigureServices(services =>
       {
+        services.AddSingleton<ISecretProtector>(ControlledReceiver.SecretProtector);
         services.RemoveAll<TimeProvider>();
         services.AddSingleton<TimeProvider>(new FakeTimeProvider(new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero)));
       });

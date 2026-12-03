@@ -47,7 +47,7 @@ public sealed record DestinationUrl
     var normalized = host.TrimEnd('.').Trim('[', ']');
     if (IPAddress.TryParse(normalized, out var address))
     {
-      return !IsPublic(address);
+      return !IsPublicAddress(address);
     }
 
     if (normalized.Equals("localhost", StringComparison.OrdinalIgnoreCase)
@@ -61,19 +61,18 @@ public sealed record DestinationUrl
     return false;
   }
 
-  private static bool IsPublic(IPAddress address)
+  public static bool IsPublicAddress(IPAddress address)
   {
     if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
     if (address.AddressFamily == AddressFamily.InterNetworkV6)
     {
       var bytes = address.GetAddressBytes();
-      return !address.Equals(IPAddress.IPv6Loopback)
-          && !address.Equals(IPAddress.IPv6None)
-          && !address.Equals(IPAddress.IPv6Any)
-          && !address.IsIPv6LinkLocal
-          && !address.IsIPv6Multicast
-          && (bytes[0] & 0xfe) != 0xfc
-          && !(bytes[0] == 0x20 && bytes[1] == 0x01 && bytes[2] == 0x0d && bytes[3] == 0xb8);
+      // Only global unicast; exclude special-purpose, documentation, and transition ranges.
+      return (bytes[0] & 0xe0) == 0x20
+          && !(bytes[0] == 0x20 && bytes[1] == 0x01 && bytes[2] < 2)
+          && !(bytes[0] == 0x20 && bytes[1] == 0x01 && bytes[2] == 0x0d && bytes[3] == 0xb8)
+          && !(bytes[0] == 0x20 && bytes[1] == 0x02)
+          && !(bytes[0] == 0x3f && bytes[1] == 0xff && (bytes[2] & 0xf0) == 0);
     }
 
     var octets = address.GetAddressBytes();
@@ -83,8 +82,10 @@ public sealed record DestinationUrl
         && !(octets[0] == 100 && octets[1] is >= 64 and <= 127)
         && !(octets[0] == 169 && octets[1] == 254)
         && !(octets[0] == 172 && octets[1] is >= 16 and <= 31)
-        && !(octets[0] == 192 && octets[1] == 0)
+        && !(octets[0] == 192 && octets[1] == 0 && octets[2] is 0 or 2)
+        && !(octets[0] == 192 && octets[1] == 88 && octets[2] == 99)
         && !(octets[0] == 192 && octets[1] == 168)
+        && !address.Equals(IPAddress.Parse("168.63.129.16"))
         && !(octets[0] == 198 && octets[1] is 18 or 19)
         && !(octets[0] == 198 && octets[1] == 51 && octets[2] == 100)
         && !(octets[0] == 203 && octets[1] == 0 && octets[2] == 113)

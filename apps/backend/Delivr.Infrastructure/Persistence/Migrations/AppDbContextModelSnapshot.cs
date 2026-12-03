@@ -142,6 +142,16 @@ namespace Delivr.Infrastructure.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<byte[]>("PreviousEncryptedSigningSecret")
+                        .HasColumnType("bytea");
+
+                    b.Property<string>("PreviousEncryptionKeyVersion")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTimeOffset?>("PreviousSigningSecretExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<Guid>("ProjectId")
                         .HasColumnType("uuid");
 

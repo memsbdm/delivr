@@ -13,6 +13,9 @@ public sealed class Destination : IHasTimestamps
   public DestinationUrl Url { get; private set; } = null!;
   public byte[] EncryptedSigningSecret { get; private set; } = [];
   public string EncryptionKeyVersion { get; private set; } = null!;
+  public byte[]? PreviousEncryptedSigningSecret { get; private set; }
+  public string? PreviousEncryptionKeyVersion { get; private set; }
+  public DateTimeOffset? PreviousSigningSecretExpiresAt { get; private set; }
   public bool IsEnabled { get; private set; } = true;
   public DateTimeOffset? ArchivedAt { get; private set; }
   public bool IsArchived => ArchivedAt.HasValue;
@@ -43,6 +46,16 @@ public sealed class Destination : IHasTimestamps
   {
     ArchivedAt ??= archivedAt;
     IsEnabled = false;
+  }
+
+  public void RotateSigningSecret(byte[] ciphertext, string keyVersion, DateTimeOffset? previousSecretExpiresAt)
+  {
+    if (IsArchived) return;
+    PreviousEncryptedSigningSecret = previousSecretExpiresAt.HasValue ? EncryptedSigningSecret : null;
+    PreviousEncryptionKeyVersion = previousSecretExpiresAt.HasValue ? EncryptionKeyVersion : null;
+    PreviousSigningSecretExpiresAt = previousSecretExpiresAt;
+    EncryptedSigningSecret = ciphertext;
+    EncryptionKeyVersion = keyVersion;
   }
 
   private Destination() { }

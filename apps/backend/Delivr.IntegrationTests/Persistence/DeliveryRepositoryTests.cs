@@ -208,6 +208,7 @@ public sealed class DeliveryRepositoryTests(PostgreSqlFixture postgreSql)
       ["Delivery:MaxConcurrency"] = "3"
     }).Build();
     var collection = new ServiceCollection().AddLogging().AddApplication().AddInfrastructure(configuration);
+    collection.AddSingleton<Delivr.Application.Abstractions.Security.ISecretProtector>(ControlledReceiver.SecretProtector);
     collection.AddHttpClient<IOutboundDelivery, HttpOutboundDelivery>().ConfigurePrimaryHttpMessageHandler(receiver.Connect);
     await using var services = collection.BuildServiceProvider();
     var worker = services.GetServices<IHostedService>().OfType<DeliveryWorker>().Single();
@@ -384,9 +385,10 @@ public sealed class DeliveryRepositoryTests(PostgreSqlFixture postgreSql)
     var project = new Project(organization.Id, ProjectName.Create("Queue tests").AsT0);
     Assert.True(await new ProjectRepository(db).TryCreate(project, CancellationToken.None));
     var source = new Source(project.Id, SourceName.Create("Invoices").AsT0, RoutingKey.Generate());
+    var secret = ControlledReceiver.SecretProtector.Protect(ControlledReceiver.SigningSecret);
     var receivers = Enumerable.Range(0, destinations).Select(index => new Destination(project.Id,
         DestinationName.Create($"Receiver {index}").AsT0, DestinationUrl.Create("https://example.com/events").AsT0,
-        [1], "v1")).ToArray();
+        secret.Ciphertext, secret.KeyVersion)).ToArray();
     var message = new Event(source.Id, _clock.GetUtcNow(), [65], "text/plain", [], null);
     db.AddRange(source, message);
     db.AddRange(receivers);

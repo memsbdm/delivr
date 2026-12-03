@@ -205,6 +205,20 @@ export interface RenameProjectEndpointRequest {
   name: string | null;
 }
 
+export interface RotateDestinationSigningSecretEndpointRequest {
+  /**
+   * @nullable
+   * @pattern ^-?(?:0|[1-9]\d*)$
+   */
+  overlapHours?: number | string | null;
+}
+
+export interface RotateDestinationSigningSecretEndpointResponse {
+  signingSecret: string;
+  /** @nullable */
+  previousSecretExpiresAt: string | null;
+}
+
 export interface RotateSourceRoutingKeyEndpointRequest {
   /**
    * @nullable
@@ -1189,6 +1203,105 @@ export const injectArchiveDestination = <TError = void, TContext = unknown>(opti
   const archiveDestinationMutationOptions = getArchiveDestinationMutationOptions(http, options);
 
   return injectMutation(() => archiveDestinationMutationOptions);
+};
+
+export const rotateDestinationSigningSecret = (
+  http: HttpClient,
+  projectId: string,
+  destinationId: string,
+  rotateDestinationSigningSecretEndpointRequest: RotateDestinationSigningSecretEndpointRequest,
+  options?: { signal?: AbortSignal | null },
+): Promise<RotateDestinationSigningSecretEndpointResponse> => {
+  const url = `/api/projects/${projectId}/destinations/${destinationId}/rotate-signing-secret`;
+  const request$ = http.post<RotateDestinationSigningSecretEndpointResponse>(
+    url,
+    rotateDestinationSigningSecretEndpointRequest,
+  );
+  if (options?.signal) {
+    return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, "abort"))));
+  }
+  return lastValueFrom(request$);
+};
+
+export const getRotateDestinationSigningSecretMutationKey = () =>
+  ["rotateDestinationSigningSecret"] as const;
+
+export const getRotateDestinationSigningSecretMutationOptions = <
+  TError = HttpValidationProblemDetails | void | ProblemDetails,
+  TContext = unknown,
+>(
+  http: HttpClient,
+  options?: {
+    mutation?: CreateMutationOptions<
+      Awaited<ReturnType<typeof rotateDestinationSigningSecret>>,
+      TError,
+      RotateDestinationSigningSecretMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+): CreateMutationOptions<
+  Awaited<ReturnType<typeof rotateDestinationSigningSecret>>,
+  TError,
+  RotateDestinationSigningSecretMutationVariables,
+  TContext
+> => {
+  const mutationKey = getRotateDestinationSigningSecretMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof rotateDestinationSigningSecret>>,
+    RotateDestinationSigningSecretMutationVariables
+  > = (props) => {
+    const { projectId, destinationId, data } = props ?? {};
+
+    return rotateDestinationSigningSecret(http, projectId, destinationId, data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RotateDestinationSigningSecretMutationResult = NonNullable<
+  Awaited<ReturnType<typeof rotateDestinationSigningSecret>>
+>;
+export type RotateDestinationSigningSecretMutationBody =
+  RotateDestinationSigningSecretEndpointRequest;
+export type RotateDestinationSigningSecretMutationError =
+  | HttpValidationProblemDetails
+  | void
+  | ProblemDetails;
+export type RotateDestinationSigningSecretMutationVariables = {
+  projectId: string;
+  destinationId: string;
+  data: RotateDestinationSigningSecretEndpointRequest;
+};
+
+export const injectRotateDestinationSigningSecret = <
+  TError = HttpValidationProblemDetails | void | ProblemDetails,
+  TContext = unknown,
+>(options?: {
+  mutation?: CreateMutationOptions<
+    Awaited<ReturnType<typeof rotateDestinationSigningSecret>>,
+    TError,
+    RotateDestinationSigningSecretMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): CreateMutationResult<
+  Awaited<ReturnType<typeof rotateDestinationSigningSecret>>,
+  TError,
+  RotateDestinationSigningSecretMutationVariables,
+  TContext
+> => {
+  const http = inject(HttpClient);
+  const rotateDestinationSigningSecretMutationOptions =
+    getRotateDestinationSigningSecretMutationOptions(http, options);
+
+  return injectMutation(() => rotateDestinationSigningSecretMutationOptions);
 };
 
 export const listProjects = (

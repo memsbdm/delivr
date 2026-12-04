@@ -7,6 +7,7 @@ namespace Delivr.Infrastructure.Persistence;
 public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options), IDataProtectionKeyContext
 {
   public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
+  public DbSet<DemoSession> DemoSessions => Set<DemoSession>();
   public DbSet<Destination> Destinations => Set<Destination>();
   public DbSet<Event> Events => Set<Event>();
   public DbSet<Delivery> Deliveries => Set<Delivery>();

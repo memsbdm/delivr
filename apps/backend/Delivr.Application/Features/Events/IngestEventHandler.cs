@@ -11,7 +11,7 @@ public sealed class IngestEventHandler(IEventRepository events, IngressLimits li
     "user-agent", "x-event-type", "x-request-id",
   };
 
-  public async Task<OneOf<AcceptedEvent, SourceNotFound, InvalidEvent>> Handle(IngestEventCommand command, CancellationToken cancellationToken)
+  public async Task<OneOf<AcceptedEvent, SourceNotFound, InvalidEvent, Demo.DemoRateLimited>> Handle(IngestEventCommand command, CancellationToken cancellationToken)
   {
     if (command.Body.Length > IngressLimits.MaxBodyBytes) return new InvalidEvent("The body exceeds one mebibyte.");
     if (command.Headers.Count > limits.MaxHeaderCount
@@ -23,6 +23,6 @@ public sealed class IngestEventHandler(IEventRepository events, IngressLimits li
     var safeHeaders = command.Headers.Where(header => SafeHeaders.Contains(header.Key))
         .ToDictionary(header => header.Key.ToLowerInvariant(), header => header.Value);
     var result = await events.Ingest(command with { Headers = safeHeaders }, cancellationToken);
-    return result.Match<OneOf<AcceptedEvent, SourceNotFound, InvalidEvent>>(accepted => accepted, missing => missing);
+    return result.Match<OneOf<AcceptedEvent, SourceNotFound, InvalidEvent, Demo.DemoRateLimited>>(accepted => accepted, missing => missing, limited => limited);
   }
 }

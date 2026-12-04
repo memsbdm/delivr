@@ -2,6 +2,7 @@ using System.Reflection;
 using Delivr.Api.Authorization;
 using Delivr.Api.Cli;
 using Delivr.Api.Features.Auth;
+using Delivr.Api.Features.Demo;
 using Delivr.Api.Features.Destinations;
 using Delivr.Api.Features.Events;
 using Delivr.Api.Features.Projects;
@@ -26,6 +27,7 @@ var builder = WebApplication.CreateBuilder(isCreateUserCommand ? [] : args);
 
 builder.AddObservability();
 builder.Services.AddApplication();
+builder.Services.Configure<Delivr.Application.Features.Demo.DemoOptions>(builder.Configuration.GetSection("Demo"));
 builder.Services.AddSingleton(builder.Configuration.GetSection("Ingress").Get<IngressLimits>() ?? new IngressLimits());
 builder.Services.AddOpenApi(options =>
 {
@@ -79,7 +81,8 @@ builder.Services
       };
     });
 
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(options => options.AddPolicy("Private", policy =>
+    policy.RequireAuthenticatedUser().RequireClaim(System.Security.Claims.ClaimTypes.NameIdentifier)));
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<CurrentOrganization>();
 builder.Services.AddScoped<ICurrentOrganization>(provider => provider.GetRequiredService<CurrentOrganization>());
@@ -97,6 +100,7 @@ app.UseAuthorization();
 
 var api = app.MapGroup("/api");
 api.MapAuthEndpoints();
+api.MapDemoEndpoints();
 api.MapDestinationEndpoints();
 api.MapProjectEndpoints();
 api.MapRouteEndpoints();

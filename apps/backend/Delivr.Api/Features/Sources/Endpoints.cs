@@ -6,7 +6,7 @@ public static class Endpoints
   {
     var sources = endpoints.MapGroup("/projects/{projectId:guid}/sources")
         .WithTags("Sources")
-        .RequireAuthorization();
+        .RequireAuthorization("Private");
     sources.MapListSourcesEndpoint();
     sources.MapCreateSourceEndpoint();
     sources.MapSetSourceEnabledEndpoint();

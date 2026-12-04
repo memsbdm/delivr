@@ -24,6 +24,7 @@ public sealed class DestinationConfiguration : IEntityTypeConfiguration<Destinat
     builder.Property(destination => destination.EncryptionKeyVersion).HasMaxLength(100).IsRequired();
     builder.Property(destination => destination.PreviousEncryptionKeyVersion).HasMaxLength(100);
     builder.Property(destination => destination.IsEnabled).IsRequired();
+    builder.Property(destination => destination.SimulatorMode).HasMaxLength(20);
     builder.Ignore(destination => destination.IsArchived);
     builder.HasIndex(destination => new { destination.ProjectId, destination.Id });
     builder.HasOne(destination => destination.Project)

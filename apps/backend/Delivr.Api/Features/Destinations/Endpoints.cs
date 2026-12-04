@@ -6,7 +6,7 @@ public static class Endpoints
   {
     var destinations = endpoints.MapGroup("/projects/{projectId:guid}/destinations")
         .WithTags("Destinations")
-        .RequireAuthorization();
+        .RequireAuthorization("Private");
     destinations.MapListDestinationsEndpoint();
     destinations.MapGetDestinationEndpoint();
     destinations.MapCreateDestinationEndpoint();

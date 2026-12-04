@@ -6,7 +6,7 @@ public static class Endpoints
   {
     var projects = endpoints.MapGroup("/projects")
         .WithTags("Projects")
-        .RequireAuthorization();
+        .RequireAuthorization("Private");
 
     projects.MapListProjectsEndpoint();
     projects.MapGetProjectEndpoint();

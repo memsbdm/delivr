@@ -19,6 +19,7 @@ public sealed class Destination : IHasTimestamps
   public bool IsEnabled { get; private set; } = true;
   public DateTimeOffset? ArchivedAt { get; private set; }
   public bool IsArchived => ArchivedAt.HasValue;
+  public string? SimulatorMode { get; set; }
 
   public Destination(
       Guid projectId,

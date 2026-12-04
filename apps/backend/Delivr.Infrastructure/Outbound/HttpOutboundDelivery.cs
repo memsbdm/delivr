@@ -55,7 +55,10 @@ public sealed class HttpOutboundDelivery(HttpClient client, IOptions<DeliveryOpt
     var length = 0;
     try
     {
-      using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token);
+      using var simulator = message.SimulatorMode is null ? null : new HttpMessageInvoker(new DestinationSimulator(message.SimulatorMode));
+      using var response = simulator is null
+          ? await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token)
+          : await simulator.SendAsync(request, linked.Token);
       statusCode = (int)response.StatusCode;
       foreach (var name in new[] { "content-type", "retry-after", "x-request-id" })
       {

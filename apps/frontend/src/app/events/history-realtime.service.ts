@@ -1,4 +1,4 @@
-import { Service, effect, inject } from "@angular/core";
+import { Service, computed, effect, inject } from "@angular/core";
 import { HubConnectionBuilder, LogLevel } from "@microsoft/signalr";
 import { QueryClient, type QueryFilters } from "@tanstack/angular-query";
 import {
@@ -7,15 +7,21 @@ import {
   getGetEventStatisticsQueryKey,
 } from "../api/generated/delivr";
 import { AuthService } from "../auth/auth.service";
+import { DemoService } from "../demo/demo.service";
+import { getGetDemoSessionQueryKey } from "../api/generated/delivr";
 
 @Service()
 export class HistoryRealtimeService {
   private readonly auth = inject(AuthService);
+  private readonly demo = inject(DemoService);
   private readonly queries = inject(QueryClient);
+  private readonly identity = computed(
+    () => this.auth.user()?.id ?? this.demo.session()?.sessionId,
+  );
 
   constructor() {
     effect((onCleanup) => {
-      if (!this.auth.user()) return;
+      if (!this.identity()) return;
       const connection = new HubConnectionBuilder()
         .withUrl("/api/realtime")
         .configureLogging(LogLevel.None)
@@ -79,6 +85,7 @@ export class HistoryRealtimeService {
 
   private async invalidate(eventId?: string): Promise<void> {
     const affected: QueryFilters[] = [
+      { queryKey: getGetDemoSessionQueryKey() },
       { queryKey: getListEventsQueryKey() },
       { queryKey: getGetEventStatisticsQueryKey() },
       eventId

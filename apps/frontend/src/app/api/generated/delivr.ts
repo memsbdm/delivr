@@ -95,6 +95,17 @@ export interface DeliverySummary {
   replayedFromDeliveryId: string | null;
 }
 
+export interface DemoState {
+  sessionId: string;
+  organizationId: string;
+  projectId: string;
+  ingressPath: string;
+  expiresAt: string;
+  mode: string;
+  /** @pattern ^-?(?:0|[1-9]\d*)$ */
+  eventCount: number | string;
+}
+
 export interface DestinationResponse {
   id: string;
   projectId: string;
@@ -104,6 +115,10 @@ export interface DestinationResponse {
   isArchived: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface EndpointsModeRequest {
+  mode: string;
 }
 
 export interface EventSummary {
@@ -824,6 +839,296 @@ export const injectRemoveRoute = <TError = void, TContext = unknown>(options?: {
   const removeRouteMutationOptions = getRemoveRouteMutationOptions(http, options);
 
   return injectMutation(() => removeRouteMutationOptions);
+};
+
+export const startDemoSession = (
+  http: HttpClient,
+  options?: { signal?: AbortSignal | null },
+): Promise<DemoState> => {
+  const url = `/api/demo/session`;
+  const request$ = http.post<DemoState>(url, undefined);
+  if (options?.signal) {
+    return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, "abort"))));
+  }
+  return lastValueFrom(request$);
+};
+
+export const getStartDemoSessionMutationKey = () => ["startDemoSession"] as const;
+
+export const getStartDemoSessionMutationOptions = <
+  TError = void | ProblemDetails,
+  TContext = unknown,
+>(
+  http: HttpClient,
+  options?: {
+    mutation?: CreateMutationOptions<
+      Awaited<ReturnType<typeof startDemoSession>>,
+      TError,
+      void,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+): CreateMutationOptions<Awaited<ReturnType<typeof startDemoSession>>, TError, void, TContext> => {
+  const mutationKey = getStartDemoSessionMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<Awaited<ReturnType<typeof startDemoSession>>, void> = () => {
+    return startDemoSession(http, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type StartDemoSessionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof startDemoSession>>
+>;
+
+export type StartDemoSessionMutationError = void | ProblemDetails;
+
+export const injectStartDemoSession = <
+  TError = void | ProblemDetails,
+  TContext = unknown,
+>(options?: {
+  mutation?: CreateMutationOptions<
+    Awaited<ReturnType<typeof startDemoSession>>,
+    TError,
+    void,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): CreateMutationResult<Awaited<ReturnType<typeof startDemoSession>>, TError, void, TContext> => {
+  const http = inject(HttpClient);
+  const startDemoSessionMutationOptions = getStartDemoSessionMutationOptions(http, options);
+
+  return injectMutation(() => startDemoSessionMutationOptions);
+};
+
+export const getDemoSession = (
+  http: HttpClient,
+  options?: { signal?: AbortSignal | null },
+): Promise<DemoState> => {
+  const url = `/api/demo/session`;
+  const request$ = http.get<DemoState>(url);
+  if (options?.signal) {
+    return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, "abort"))));
+  }
+  return lastValueFrom(request$);
+};
+
+export const getGetDemoSessionQueryKey = () => {
+  return [`/api/demo/session`] as const;
+};
+
+export const getGetDemoSessionQueryOptions = <
+  TData = Awaited<ReturnType<typeof getDemoSession>>,
+  TError = void,
+>(
+  http: HttpClient,
+  options?: {
+    query?: Partial<CreateQueryOptions<Awaited<ReturnType<typeof getDemoSession>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetDemoSessionQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getDemoSession>>> = ({ signal }) =>
+    getDemoSession(http, { signal, ...fetchOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
+    Awaited<ReturnType<typeof getDemoSession>>,
+    TError,
+    TData
+  >;
+};
+
+export type GetDemoSessionQueryResult = NonNullable<Awaited<ReturnType<typeof getDemoSession>>>;
+export type GetDemoSessionQueryError = void;
+
+export function injectGetDemoSession<
+  TData = Awaited<ReturnType<typeof getDemoSession>>,
+  TError = void,
+>(
+  options?:
+    | {
+        query?: Partial<
+          CreateQueryOptions<Awaited<ReturnType<typeof getDemoSession>>, TError, TData>
+        >;
+        fetch?: RequestInit;
+      }
+    | (() => {
+        query?: Partial<
+          CreateQueryOptions<Awaited<ReturnType<typeof getDemoSession>>, TError, TData>
+        >;
+        fetch?: RequestInit;
+      }),
+): CreateQueryResult<TData, TError> {
+  const http = inject(HttpClient);
+
+  const query = injectQuery(() => {
+    // Resolve options if getter function (for signal reactivity)
+    const _options = typeof options === "function" ? options() : options;
+    return getGetDemoSessionQueryOptions(http, _options);
+  }) as CreateQueryResult<TData, TError>;
+
+  return query;
+}
+
+export const resetDemoSession = (
+  http: HttpClient,
+  options?: { signal?: AbortSignal | null },
+): Promise<DemoState> => {
+  const url = `/api/demo/reset`;
+  const request$ = http.post<DemoState>(url, undefined);
+  if (options?.signal) {
+    return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, "abort"))));
+  }
+  return lastValueFrom(request$);
+};
+
+export const getResetDemoSessionMutationKey = () => ["resetDemoSession"] as const;
+
+export const getResetDemoSessionMutationOptions = <
+  TError = void | ProblemDetails,
+  TContext = unknown,
+>(
+  http: HttpClient,
+  options?: {
+    mutation?: CreateMutationOptions<
+      Awaited<ReturnType<typeof resetDemoSession>>,
+      TError,
+      void,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+): CreateMutationOptions<Awaited<ReturnType<typeof resetDemoSession>>, TError, void, TContext> => {
+  const mutationKey = getResetDemoSessionMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<Awaited<ReturnType<typeof resetDemoSession>>, void> = () => {
+    return resetDemoSession(http, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ResetDemoSessionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof resetDemoSession>>
+>;
+
+export type ResetDemoSessionMutationError = void | ProblemDetails;
+
+export const injectResetDemoSession = <
+  TError = void | ProblemDetails,
+  TContext = unknown,
+>(options?: {
+  mutation?: CreateMutationOptions<
+    Awaited<ReturnType<typeof resetDemoSession>>,
+    TError,
+    void,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): CreateMutationResult<Awaited<ReturnType<typeof resetDemoSession>>, TError, void, TContext> => {
+  const http = inject(HttpClient);
+  const resetDemoSessionMutationOptions = getResetDemoSessionMutationOptions(http, options);
+
+  return injectMutation(() => resetDemoSessionMutationOptions);
+};
+
+export const setSimulatorMode = (
+  http: HttpClient,
+  endpointsModeRequest: EndpointsModeRequest,
+  options?: { signal?: AbortSignal | null },
+): Promise<void> => {
+  const url = `/api/demo/simulator`;
+  const request$ = http.put<void>(url, endpointsModeRequest);
+  if (options?.signal) {
+    return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, "abort"))));
+  }
+  return lastValueFrom(request$);
+};
+
+export const getSetSimulatorModeMutationKey = () => ["setSimulatorMode"] as const;
+
+export const getSetSimulatorModeMutationOptions = <
+  TError = HttpValidationProblemDetails | void | ProblemDetails,
+  TContext = unknown,
+>(
+  http: HttpClient,
+  options?: {
+    mutation?: CreateMutationOptions<
+      Awaited<ReturnType<typeof setSimulatorMode>>,
+      TError,
+      SetSimulatorModeMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+): CreateMutationOptions<
+  Awaited<ReturnType<typeof setSimulatorMode>>,
+  TError,
+  SetSimulatorModeMutationVariables,
+  TContext
+> => {
+  const mutationKey = getSetSimulatorModeMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof setSimulatorMode>>,
+    SetSimulatorModeMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return setSimulatorMode(http, data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SetSimulatorModeMutationResult = NonNullable<
+  Awaited<ReturnType<typeof setSimulatorMode>>
+>;
+export type SetSimulatorModeMutationBody = EndpointsModeRequest;
+export type SetSimulatorModeMutationError = HttpValidationProblemDetails | void | ProblemDetails;
+export type SetSimulatorModeMutationVariables = { data: EndpointsModeRequest };
+
+export const injectSetSimulatorMode = <
+  TError = HttpValidationProblemDetails | void | ProblemDetails,
+  TContext = unknown,
+>(options?: {
+  mutation?: CreateMutationOptions<
+    Awaited<ReturnType<typeof setSimulatorMode>>,
+    TError,
+    SetSimulatorModeMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): CreateMutationResult<
+  Awaited<ReturnType<typeof setSimulatorMode>>,
+  TError,
+  SetSimulatorModeMutationVariables,
+  TContext
+> => {
+  const http = inject(HttpClient);
+  const setSimulatorModeMutationOptions = getSetSimulatorModeMutationOptions(http, options);
+
+  return injectMutation(() => setSimulatorModeMutationOptions);
 };
 
 export const listDestinations = (

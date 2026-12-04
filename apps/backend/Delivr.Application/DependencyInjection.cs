@@ -41,6 +41,7 @@ public static class DependencyInjection
     services.AddScoped<GetEventStatisticsHandler>();
     services.AddScoped<ReplayDeliveryHandler>();
     services.AddScoped<ProcessDeliveryHandler>();
+    services.AddScoped<Features.Demo.DemoSessionHandler>();
 
     return services;
   }

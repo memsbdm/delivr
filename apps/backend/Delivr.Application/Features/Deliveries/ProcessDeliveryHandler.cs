@@ -12,7 +12,7 @@ public sealed class ProcessDeliveryHandler(IDeliveryRepository deliveries, IOutb
     if (delivery is null) return false;
     var secrets = await destinations.GetSigningSecrets(delivery.DestinationId, clock.GetUtcNow(), cancellationToken);
     var response = await outbound.Send(new(delivery.Id, delivery.EventId, delivery.Destination.Url.Value,
-        delivery.Event.Body, delivery.Event.ContentType, secrets), cancellationToken);
+        delivery.Event.Body, delivery.Event.ContentType, secrets, delivery.Destination.SimulatorMode), cancellationToken);
     await deliveries.Complete(delivery, response, cancellationToken);
     return true;
   }

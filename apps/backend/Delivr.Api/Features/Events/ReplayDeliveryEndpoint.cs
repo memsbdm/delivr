@@ -8,6 +8,7 @@ public static class ReplayDeliveryEndpoint
 
   public static RouteHandlerBuilder MapReplayDeliveryEndpoint(this IEndpointRouteBuilder endpoints) =>
       endpoints.MapPost("/{eventId:guid}/deliveries/{deliveryId:guid}/replay", Handle)
+          .RequireAuthorization("Private")
           .WithName("ReplayDelivery").Produces<Response>(StatusCodes.Status201Created)
           .Produces(StatusCodes.Status401Unauthorized).Produces(StatusCodes.Status404NotFound);
 

@@ -1,0 +1,196 @@
+<header class="border-b border-gray-300 bg-white px-6 py-4 dark:border-gray-700 dark:bg-gray-800">
+  <nav aria-label="Main" class="mx-auto flex max-w-6xl items-center justify-between gap-4">
+    <a routerLink="/playground" class="text-xl font-black dark:text-off-white"
+      >DelivR <span class="text-sm font-normal dark:text-off-white">/ Playground</span></a
+    >
+    <a routerLink="/login" class="underline underline-offset-4 dark:text-off-white"
+      >Private console</a
+    >
+  </nav>
+</header>
+<main class="mx-auto max-w-6xl space-y-6 p-6">
+  <section class="space-y-3">
+    <p class="text-sm font-bold uppercase tracking-wider">Public demo · Fictional data only</p>
+    <h1 class="text-3xl font-black">One Event. The real delivery lifecycle.</h1>
+    <p class="max-w-3xl">
+      Explore durable ingress, queued Deliveries, retries, and live Attempt history. No
+      registration, no external receiver. Delivery is at-least-once and unordered.
+    </p>
+  </section>
+  @if (error()) {
+    <p
+      role="alert"
+      class="border-l-4 border-red-700 bg-red-100 p-4 text-red-900 dark:bg-red-950 dark:text-red-100"
+    >
+      {{ error() }}
+    </p>
+  }
+  <p role="status" class="text-sm">{{ notice() }}</p>
+  @if (demo.session(); as session) {
+    <section
+      aria-label="Session limits"
+      class="flex flex-wrap items-center justify-between gap-4 rounded border border-gray-300 bg-white p-4 dark:border-gray-700 dark:bg-gray-800"
+    >
+      <div>
+        <strong>{{ session.eventCount }} / 100 Events</strong>
+        <p class="text-sm">
+          Expires {{ session.expiresAt | date: "medium" }} · 10 Events/min per session · 30/min per
+          IP
+        </p>
+      </div>
+      <button
+        type="button"
+        class="rounded border px-4 py-2 font-bold hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-50"
+        [disabled]="busy()"
+        (click)="begin(true)"
+      >
+        Reset session
+      </button>
+    </section>
+    <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <section
+        class="space-y-4 rounded border border-gray-300 bg-white p-5 dark:border-gray-700 dark:bg-gray-800"
+      >
+        <h2 class="text-xl font-bold">1. Choose a receiver response</h2>
+        <form (submit)="$event.preventDefault(); setMode()" class="flex flex-wrap items-end gap-3">
+          <div class="min-w-0 basis-48 flex-1">
+            <label for="mode" class="mb-1 block font-bold">Destination Simulator</label>
+            <select
+              id="mode"
+              [formField]="simulator.mode"
+              class="w-full rounded border bg-white p-2 dark:bg-gray-900"
+            >
+              <option value="200">200 — Success</option>
+              <option value="400">400 — Permanent failure</option>
+              <option value="500">500 — Retryable failure</option>
+              <option value="timeout">Timeout — Retryable</option>
+              <option value="retry-after">429 — Retry after 30 seconds</option>
+            </select>
+          </div>
+          <button
+            type="submit"
+            [disabled]="busy()"
+            class="rounded border px-4 py-2 font-bold hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-50"
+          >
+            Apply response
+          </button>
+        </form>
+        <p class="text-sm">
+          Active response: <strong>{{ session.mode }}</strong
+          >. Change to 200 after a failure to watch an automatic retry recover. Attempts are capped
+          at eight.
+        </p>
+        <h2 class="text-xl font-bold">2. Send a fictional Event</h2>
+        <pre
+          tabindex="0"
+          aria-label="Fictional Event JSON"
+          class="overflow-auto rounded bg-gray-100 p-4 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-600 dark:bg-gray-900"
+          >{{ payload }}</pre>
+        <button
+          type="button"
+          (click)="send()"
+          [disabled]="busy() || +session.eventCount >= 100"
+          class="rounded bg-violet-800 px-5 py-3 font-bold text-white hover:bg-violet-700 disabled:opacity-50"
+        >
+          {{ busy() ? "Please wait…" : "Send Event" }}
+        </button>
+      </section>
+      <section
+        class="space-y-4 rounded border border-gray-300 bg-white p-5 dark:border-gray-700 dark:bg-gray-800"
+      >
+        <div class="flex items-center justify-between gap-3">
+          <h2 class="text-xl font-bold">Or use the real ingress API</h2>
+          <button
+            type="button"
+            (click)="copyCurl()"
+            class="shrink-0 rounded border px-3 py-2 font-bold hover:bg-gray-100 dark:hover:bg-gray-700"
+          >
+            Copy curl
+          </button>
+        </div>
+        <pre
+          class="overflow-auto whitespace-pre-wrap break-all rounded bg-gray-100 p-4 text-sm dark:bg-gray-900"
+          >{{ curl() }}</pre>
+        <p class="text-sm">
+          The command needs no browser cookie. Its unguessable Source URL belongs only to this
+          session and stops working after reset or expiry. Never send personal data or secrets.
+        </p>
+      </section>
+    </div>
+    <section
+      class="space-y-4 rounded border border-gray-300 bg-white p-5 dark:border-gray-700 dark:bg-gray-800"
+    >
+      <div class="flex items-center justify-between">
+        <h2 class="text-xl font-bold">3. Inspect live history</h2>
+        <button type="button" class="underline" (click)="history.refetch(); detail.refetch()">
+          Refresh history
+        </button>
+      </div>
+      @if (history.isError()) {
+        <p role="alert">{{ demo.errorMessage(history.error()) }}</p>
+      }
+      @if (history.isPending()) {
+        <p>Loading history…</p>
+      }
+      <div class="flex flex-wrap gap-2">
+        @for (event of history.data()?.items; track event.id) {
+          <button
+            type="button"
+            class="rounded border px-3 py-2 text-sm hover:bg-gray-100 dark:hover:bg-gray-700"
+            [attr.aria-pressed]="selected() === event.id"
+            (click)="selected.set(event.id)"
+          >
+            {{ event.receivedAt | date: "mediumTime" }} · {{ event.id.slice(-8) }}
+          </button>
+        } @empty {
+          @if (!history.isPending()) {
+            <p>No Events yet. Send the fictional payment above to begin.</p>
+          }
+        }
+      </div>
+      @if (detail.isError()) {
+        <p role="alert">{{ demo.errorMessage(detail.error()) }}</p>
+      }
+      @if (detail.data(); as event) {
+        <p class="break-all text-sm">Event {{ event.id }} · {{ event.contentType }}</p>
+        @for (delivery of event.deliveries; track delivery.id) {
+          <article class="space-y-3 border-t border-gray-300 pt-4 dark:border-gray-700">
+            <h3 class="font-bold">{{ delivery.destinationName }} — {{ delivery.status }}</h3>
+            @if (delivery.status === "Retrying") {
+              <p>Next Attempt: {{ delivery.nextAttemptAt | date: "medium" }}</p>
+            }
+            @for (attempt of delivery.attempts; track attempt.id) {
+              <p class="rounded bg-gray-100 p-3 text-sm dark:bg-gray-900">
+                Attempt {{ attempt.number }} · {{ attempt.outcome }} · HTTP
+                {{ attempt.statusCode ?? "—" }} · {{ attempt.durationMs ?? "—" }} ms
+                @if (attempt.error) {
+                  · {{ attempt.error }}
+                }
+              </p>
+            } @empty {
+              <p>Queued — waiting for the delivery processor.</p>
+            }
+          </article>
+        }
+      }
+    </section>
+  } @else {
+    <section
+      class="space-y-4 rounded border border-gray-300 bg-white p-6 dark:border-gray-700 dark:bg-gray-800"
+    >
+      <h2 class="text-xl font-bold">Your isolated, 24-hour playground</h2>
+      <p>
+        One Project, one Source, and a controlled Destination Simulator. Up to 100 Events. Reset
+        deletes your session history. Creation and reset are limited to five per hour per IP.
+      </p>
+      <button
+        type="button"
+        (click)="begin()"
+        [disabled]="busy()"
+        class="rounded bg-violet-800 px-5 py-3 font-bold text-white hover:bg-violet-700 disabled:opacity-50"
+      >
+        {{ busy() ? "Starting…" : "Start demo" }}
+      </button>
+    </section>
+  }
+</main>

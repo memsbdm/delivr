@@ -224,6 +224,55 @@ the existing cancel-before-invalidate SignalR boundary on changes, initial subsc
 reconnection. The API remains authoritative. No deployment or production migration is performed,
 and the processor remains disabled by default.
 
+## Public Demo Sessions (issue #15)
+
+Angular `/playground` provisions an isolated, fictional Project, Source, Route, and Destination
+Simulator through `POST /api/demo/session`. Returning visitors resume the same session without
+extending its absolute 24-hour expiry. A protected HttpOnly, SameSite=Lax cookie contains only
+the random session identity; Secure is required outside development. No User is created.
+HTTP history/statistics and SignalR resolve the persisted, unexpired Demo Session Organization.
+Private configuration and Replay APIs require a private User claim, so demo visitors cannot
+create arbitrary Destinations, fan out work, rotate credentials, or bypass quotas through Replay.
+Demo mutations reject cross-origin browser requests and never replace a private User session.
+
+`Demo:Enabled` defaults to false. Enable it explicitly alongside signing-secret encryption keys
+and `Delivery:Enabled=true` to run the live scenario. Setting it false stops provisioning, reset,
+simulator changes, and demo ingress, including curl against an existing Source URL. Private ingress
+is unaffected. All API replicas must share this configuration. Reloadable configuration providers
+apply the switch live; environment changes require restarting the processes.
+
+The real `/ingress/{routingKey}` persists Events and fan-out through the ordinary queue transaction.
+PostgreSQL serializes each Demo Session's quota decisions with reset and expiry. At most 100 Events
+are accepted; idempotent duplicates consume no Event quota but still count against request rates.
+Shared PostgreSQL windows limit accepted ingress requests to 10/minute per session and 30/minute
+per transport-peer IP, and creation/reset to five/hour per IP. Rates survive cookie deletion, reset,
+and API replication. Raw IP addresses are not stored; window keys contain SHA-256 digests and are
+removed after expiry. The API does not trust caller-supplied forwarding headers: behind a reverse
+proxy its peer IP is conservatively shared unless trusted forwarding is configured by the host.
+Limits return 429; unknown, expired, reset, or disabled demo Source URLs return generic 404.
+
+Only persisted simulator configuration selects the internal HTTP receiver transport. URLs and
+incoming headers cannot activate it. Requests use the normal signed envelope, timeout, response
+capture, Attempt completion, and retry policy; no socket or DNS exception is added to private SSRF
+protection. Simulator modes are 200, permanent 400, retryable 500, timeout, and 429 with a fixed,
+bounded `Retry-After: 30`. Changing the mode affects future Attempts, including automatic retries.
+There is deliberately no configurable simulator URL or caller-supplied retry delay.
+
+`POST /api/demo/reset` atomically deletes the previous Organization and history and provisions a
+new session. Its old cookie and ingress key no longer authorize access. Expiry denies access at
+24 hours even before physical cleanup. Every minute, a cleanup service claims at most 32 expired
+sessions with `FOR UPDATE SKIP LOCKED`, locks their Destinations in the queue's lock order, deletes
+Events/Deliveries/Attempts, then removes their Organizations. It also removes at most 256 expired
+rate windows. Cleanup continues while the demo switch is off; private Organizations are not selected.
+No lock spans outbound I/O. An in-flight simulated response may finish after reset, but its deleted
+history cannot be resurrected; no real external side effect is involved.
+
+Apply the additive `AddDemoSessions` migration explicitly before starting this version. No production
+migration, deployment, or automatic processor activation is performed by this change. The playground
+uses generated management contracts, Angular Query, and the existing SignalR cancel-before-invalidate
+flow for HTTP resynchronization, including session counts after external curl ingestion. Losing hints
+does not lose data; reconnect and Refresh history refetch authoritative retained history.
+
 ## Cross-cutting conventions
 
 - Expected business or validation failures are typed results; exceptions represent unexpected failures.

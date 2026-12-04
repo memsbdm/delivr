@@ -1,14 +1,17 @@
 using Delivr.Application.Abstractions.Persistence;
+using Delivr.Application.Features.Demo;
 using Delivr.Application.Features.Events;
 using Delivr.Domain.Entities;
 using Delivr.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using OneOf;
 
 namespace Delivr.Infrastructure.Persistence.Repositories;
 
-public sealed class EventRepository(AppDbContext dbContext, TimeProvider timeProvider) : IEventRepository
+public sealed class EventRepository(AppDbContext dbContext, TimeProvider timeProvider,
+    IOptionsMonitor<DemoOptions>? demoOptions = null) : IEventRepository
 {
   public async Task<EventStatistics> GetStatistics(Guid organizationId, StatisticsFilter filter, CancellationToken cancellationToken)
   {
@@ -55,12 +58,21 @@ public sealed class EventRepository(AppDbContext dbContext, TimeProvider timePro
   private sealed record StatisticsRow(long EventCount, long DeliveryCount, long AttemptCount, long QueueDepth,
       double? SuccessRate, double? LatencyP50Ms, double? LatencyP95Ms, long[] StatusCounts);
 
-  public async Task<OneOf<AcceptedEvent, SourceNotFound>> Ingest(IngestEventCommand command, CancellationToken cancellationToken)
+  public async Task<OneOf<AcceptedEvent, SourceNotFound, DemoRateLimited>> Ingest(IngestEventCommand command, CancellationToken cancellationToken)
   {
     var key = RoutingKey.Create(command.RoutingKey);
     if (!key.IsT0) return new SourceNotFound();
     var now = timeProvider.GetUtcNow();
     await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+    // Serialize quota decisions with ingestion, reset, and expiry across all API replicas.
+    var demo = await dbContext.DemoSessions.FromSql($"""
+        SELECT demo.* FROM "DemoSessions" demo
+        JOIN "Projects" p ON p."OrganizationId" = demo."OrganizationId"
+        JOIN "Sources" s ON s."ProjectId" = p."Id"
+        WHERE s."RoutingKey" = {key.AsT0.Value} OR s."PreviousRoutingKey" = {key.AsT0.Value}
+        FOR UPDATE OF demo
+        """).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+    if (demo is not null && (demoOptions?.CurrentValue.Enabled != true || demo.ExpiresAt <= now)) return new SourceNotFound();
     // Hold configuration stable until the Event and its complete fan-out have committed.
     var source = await dbContext.Sources.FromSql($"""
         SELECT s.* FROM "Sources" s JOIN "Projects" p ON p."Id" = s."ProjectId"
@@ -70,11 +82,21 @@ public sealed class EventRepository(AppDbContext dbContext, TimeProvider timePro
         FOR SHARE OF s, p
         """).AsNoTracking().FirstOrDefaultAsync(cancellationToken);
     if (source is null) return new SourceNotFound();
+    if (demo is not null &&
+        (!await DemoRepository.TakeRate(dbContext, "session:" + demo.Id, now, TimeSpan.FromMinutes(1), 10, cancellationToken)
+         || !await DemoRepository.TakeRate(dbContext, "ingress:" + DemoRepository.AddressKey(command.ClientAddress), now, TimeSpan.FromMinutes(1), 30, cancellationToken)))
+      return new DemoRateLimited();
     if (command.IdempotencyKey is not null)
     {
       var existing = await FindDuplicate(source.Id, command.IdempotencyKey, cancellationToken);
-      if (existing.HasValue) return new AcceptedEvent(existing.Value, true);
+      if (existing.HasValue)
+      {
+        await transaction.CommitAsync(cancellationToken);
+        return new AcceptedEvent(existing.Value, true);
+      }
     }
+    if (demo is not null && await dbContext.Events.CountAsync(value => value.SourceId == source.Id, cancellationToken) >= 100)
+      return new DemoRateLimited();
     var destinations = await dbContext.Destinations.FromSqlInterpolated($"""
         SELECT d.* FROM "Destinations" d
         WHERE d."IsEnabled" AND d."ArchivedAt" IS NULL

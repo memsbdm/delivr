@@ -29,6 +29,8 @@ public static class DependencyInjection
             .UseNpgsql(connectionString)
             .AddInterceptors(serviceProvider.GetRequiredService<TimestampInterceptor>()));
     services.AddScoped<IUserRepository, UserRepository>();
+    services.AddScoped<IDemoRepository, DemoRepository>();
+    services.AddHostedService<DemoCleanupWorker>();
     services.AddScoped<IProjectRepository, ProjectRepository>();
     services.AddScoped<ISourceRepository, SourceRepository>();
     services.AddScoped<IDestinationRepository, DestinationRepository>();
@@ -58,6 +60,8 @@ public static class DependencyInjection
     services.AddScoped<IPasswordHasher, PasswordHasher>();
     services.AddSingleton<ISigningSecretGenerator, SigningSecretGenerator>();
     services.AddSingleton<ISecretProtector, AesGcmSecretProtector>();
+    // Disabled demos and session authorization must not require loading encryption keys.
+    services.AddScoped<Func<ISecretProtector>>(provider => () => provider.GetRequiredService<ISecretProtector>());
     services.Configure<SecretEncryptionOptions>(configuration.GetSection(SecretEncryptionOptions.SectionName));
 
     return services;

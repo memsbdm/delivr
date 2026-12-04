@@ -4,7 +4,7 @@ namespace Delivr.Application.Features.Events;
 
 public sealed record AcceptedEvent(Guid EventId, bool Duplicate);
 public sealed record IngestEventCommand(string RoutingKey, byte[] Body, string ContentType,
-    Dictionary<string, string> Headers, string? IdempotencyKey);
+    Dictionary<string, string> Headers, string? IdempotencyKey, string ClientAddress = "unknown");
 public sealed record HistoryFilter(Guid? ProjectId = null, Guid? SourceId = null, Guid? DestinationId = null,
     string? Status = null, DateTimeOffset? From = null, DateTimeOffset? Until = null, int Limit = 25,
     DateTimeOffset? BeforeTime = null, Guid? BeforeId = null);

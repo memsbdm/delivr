@@ -1,3 +1,16 @@
+x-backend: &backend
+  image: delivr-backend:local
+  build:
+    context: ./apps/backend
+  environment: &backend-environment
+    ConnectionStrings__Delivr: Host=database;Database=delivr;Username=delivr;Password=delivr-dev-password
+    Demo__Enabled: "false"
+    Delivery__Enabled: "false"
+  depends_on:
+    database:
+      condition: service_healthy
+  stop_grace_period: 40s
+
 services:
   database:
     image: postgres:18-alpine
@@ -8,15 +21,41 @@ services:
     ports:
       - 5432:5432
     volumes:
-      - psql-data:/var/lib/postgresql/data
+      - psql-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U delivr -d delivr"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
 
-  redis:
-    image: redis:7-alpine
-    command: ["redis-server", "--appendonly", "yes", "--requirepass", "secret"]
+  api:
+    <<: *backend
+    profiles: ["backend"]
+    environment:
+      <<: *backend-environment
+      Runtime__Role: Api
     ports:
-      - 6379:6379
-    volumes:
-      - redis_volume:/data
+      - 8080:8080
+
+  worker:
+    <<: *backend
+    profiles: ["backend"]
+    environment:
+      <<: *backend-environment
+      Runtime__Role: Worker
+    # Health probes are available on the container network, never published to the host.
+
+  migrate:
+    <<: *backend
+    profiles: ["tools"]
+    command: ["migrate"]
+
+  create-user:
+    <<: *backend
+    profiles: ["tools"]
+    command: ["create-user"]
+    stdin_open: true
+    tty: true
 
   mailer:
     image: axllent/mailpit:v1.25
@@ -35,4 +74,3 @@ services:
 
 volumes:
   psql-data:
-  redis_volume:

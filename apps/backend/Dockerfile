@@ -4,6 +4,7 @@ ARG BUILD_CONFIGURATION=Release
 
 WORKDIR /source
 
+COPY Directory.build.props ./
 COPY Delivr.Api/Delivr.Api.csproj Delivr.Api/
 COPY Delivr.Application/Delivr.Application.csproj Delivr.Application/
 COPY Delivr.Domain/Delivr.Domain.csproj Delivr.Domain/
@@ -15,12 +16,12 @@ COPY Delivr.Api/ Delivr.Api/
 COPY Delivr.Application/ Delivr.Application/
 COPY Delivr.Domain/ Delivr.Domain/
 COPY Delivr.Infrastructure/ Delivr.Infrastructure/
-COPY .editorconfig ./
 
 RUN dotnet publish Delivr.Api/Delivr.Api.csproj \
     --configuration $BUILD_CONFIGURATION \
     --output /app/publish \
     --no-restore \
+    /p:OpenApiGenerateDocumentsOnBuild=false \
     /p:UseAppHost=false
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final

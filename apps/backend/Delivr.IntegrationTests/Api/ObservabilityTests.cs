@@ -1,9 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
-using System.Net.Http.Json;
 using System.Text;
-using Delivr.Api.Features.Events;
 using Delivr.Application.Abstractions.Outbound;
 using Delivr.Application.Abstractions.Persistence;
 using Delivr.Application.Abstractions.Security;
@@ -103,13 +101,14 @@ public sealed class ObservabilityTests(PostgreSqlFixture postgreSql)
     var logs = new LogExporter();
     var localLogs = new LocalLogs();
     var metrics = new MetricExporter();
-    await using var factory = new TelemetryFactory(postgreSql.ConnectionString, traces, logs, localLogs, metrics, receiver, clock);
+    await using var factory = new TelemetryFactory(postgreSql.ConnectionString, traces, logs, localLogs, metrics, receiver, clock, "Worker");
     using var client = factory.CreateClient();
-    var response = await client.PostAsync($"/ingress/{source.RoutingKey.Value}?token=secret-ingress-query",
-        new StringContent("secret-event-body"));
-    Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
-    var accepted = (await response.Content.ReadFromJsonAsync<IngestEventEndpoint.Response>())!;
+    Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health/live")).StatusCode);
     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+    // Ingress belongs to the API; this host exercises worker telemetry on persisted work.
+    var repository = new EventRepository(db, clock);
+    var accepted = (await repository.Ingest(new(source.RoutingKey.Value, Encoding.UTF8.GetBytes("secret-event-body"),
+        "text/plain", [], null), deadline.Token)).AsT0;
     await using (var scope = factory.Services.CreateAsyncScope())
     {
       Assert.True(await scope.ServiceProvider.GetRequiredService<ProcessDeliveryHandler>().Handle(deadline.Token));
@@ -127,7 +126,8 @@ public sealed class ObservabilityTests(PostgreSqlFixture postgreSql)
     Assert.Equal("secret-response-header", delivery.Attempts[0].ResponseHeaders["x-request-id"]);
     Assert.Contains(traces.Items, item => item.Name == "delivery.complete" && item.Data.Contains(delivery.Id.ToString(), StringComparison.Ordinal));
 
-    Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsync($"/ingress/{source.RoutingKey.Value}", new StringContent("secret-second-body"))).StatusCode);
+    Assert.True((await repository.Ingest(new(source.RoutingKey.Value, Encoding.UTF8.GetBytes("secret-second-body"),
+        "text/plain", [], null), deadline.Token)).IsT0);
     await using (var scope = factory.Services.CreateAsyncScope())
       Assert.NotNull(await scope.ServiceProvider.GetRequiredService<IDeliveryRepository>().StartNext(deadline.Token));
     clock.Advance(TimeSpan.FromMinutes(1));
@@ -159,11 +159,12 @@ public sealed class ObservabilityTests(PostgreSqlFixture postgreSql)
   }
 
   private sealed class TelemetryFactory(string connectionString, TraceExporter traces, LogExporter logs, LocalLogs localLogs,
-      MetricExporter metrics, ControlledReceiver? receiver = null, FakeTimeProvider? clock = null) : WebApplicationFactory<Program>
+      MetricExporter metrics, ControlledReceiver? receiver = null, FakeTimeProvider? clock = null, string role = "Api") : WebApplicationFactory<Program>
   {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
       builder.UseEnvironment("Production");
+      builder.UseSetting("Runtime:Role", role);
       builder.UseSetting("ConnectionStrings:Delivr", connectionString);
       builder.UseSetting("OpenTelemetry:OtlpEndpoint", "http://127.0.0.1:4317");
       builder.UseSetting("Logging:LogLevel:Default", "Trace");

@@ -17,6 +17,13 @@ public static class DependencyInjection
   public static IServiceCollection AddHistoryNotifications(this IServiceCollection services) =>
       services.AddHostedService<HistoryNotificationListener>();
 
+  public static IServiceCollection AddWorkers(this IServiceCollection services, IConfiguration configuration)
+  {
+    services.AddHostedService<RetentionCleanupWorker>();
+    if (configuration.GetValue<bool>("Delivery:Enabled")) services.AddHostedService<DeliveryWorker>();
+    return services;
+  }
+
   public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
   {
     var connectionString = configuration.GetConnectionString("Delivr")
@@ -30,7 +37,6 @@ public static class DependencyInjection
             .AddInterceptors(serviceProvider.GetRequiredService<TimestampInterceptor>()));
     services.AddScoped<IUserRepository, UserRepository>();
     services.AddScoped<IDemoRepository, DemoRepository>();
-    services.AddHostedService<RetentionCleanupWorker>();
     services.AddScoped<IProjectRepository, ProjectRepository>();
     services.AddScoped<ISourceRepository, SourceRepository>();
     services.AddScoped<IDestinationRepository, DestinationRepository>();
@@ -56,7 +62,6 @@ public static class DependencyInjection
           MaxResponseHeadersLength = 16
         })
         .RemoveAllLoggers();
-    if (configuration.GetValue<bool>("Delivery:Enabled")) services.AddHostedService<DeliveryWorker>();
     services.AddScoped<IPasswordHasher, PasswordHasher>();
     services.AddSingleton<ISigningSecretGenerator, SigningSecretGenerator>();
     services.AddSingleton<ISecretProtector, AesGcmSecretProtector>();

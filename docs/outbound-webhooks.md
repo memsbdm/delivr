@@ -95,7 +95,8 @@ Stored URLs remain readable if a later policy rejects them. Workers record a
 blocked Attempt instead of failing to load the Destination and starving the queue;
 creation and edits still require a URL that passes the current policy.
 
-The processor remains opt-in (`Delivery__Enabled=true`). Apply the
+The processor remains opt-in (`Runtime__Role=Worker` and `Delivery__Enabled=true`);
+the API role never runs it. Apply the
 `AddDestinationSigningSecretRotation` migration explicitly before deploying this
 version; existing current secrets are preserved. Configure the shared encryption
 key ring before enabling workers. Network-level egress restrictions remain

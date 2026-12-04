@@ -71,7 +71,7 @@ Once HTTP response headers are received, their status remains authoritative even
 diagnostic body times out or fails. Such failures are recorded as `response_timeout` or
 `response_network`, with the partial excerpt, without turning a 2xx or permanent 4xx into a retry.
 
-The optional processor runs inside the API host when `Delivery:Enabled=true`
+The optional processor runs only in the `Runtime:Role=Worker` host when `Delivery:Enabled=true`
 (`Delivery__Enabled=true` in environment variables). It remains **disabled by default** and
 requires the shared signing-secret encryption keys before activation. Outbound requests use
 Standard Webhooks v1 signatures and connection-time SSRF protection, including fresh DNS
@@ -106,7 +106,7 @@ Both concurrency limits must be positive, and all replicas must use the same Des
 Leases are not renewed: HTTP is bounded by the shorter timeout. A suspended or partitioned worker
 can still cause a duplicate after lease expiry; fencing protects durable results, not remote effects.
 During upgrade from #8, stop the old processor before migrating and starting the new workers:
-the old implementation does not honor lease tokens. Runtime role separation remains in #17.
+the old implementation does not honor lease tokens. API and worker roles are now separate.
 
 `Delivery:Timeout` defaults to `00:00:10`, accepts positive durations up to five minutes, and covers
 both HTTP headers and response body reads through `TimeProvider`. Requests preserve the exact Event
@@ -176,8 +176,8 @@ PostgreSQL delivers only after commit. Hints contain no payload, headers, secret
 or authoritative status values.
 
 Each API instance maintains one dedicated `LISTEN delivr_history` database session and forwards to
-its local SignalR groups. This works across API/worker processes without a Redis backplane; preserve
-the API listener registration when runtime roles are separated in #17. The database connection must
+its local SignalR groups. This works across API/worker processes without a Redis backplane;
+only the API role registers this listener. The database connection must
 support session-level LISTEN (direct PostgreSQL or session pooling, not transaction pooling).
 It retries outages every five seconds, detects broken idle connections with a 15-second keepalive,
 and sends a data-free resynchronization request after reconnecting. A bounded 256-hint buffer falls
@@ -276,7 +276,7 @@ does not lose data; reconnect and Refresh history refetch authoritative retained
 
 ## Retention and privacy-safe observability (issue #16)
 
-`RetentionCleanupWorker` probes once per minute when idle, even when `Demo:Enabled` and
+`RetentionCleanupWorker` runs only in the worker role and probes once per minute when idle, even when `Demo:Enabled` and
 `Delivery:Enabled` are false, without resolving encryption keys. Each pass preserves the existing
 32-session/256-rate-window demo cleanup and deletes at most 32 private Events received at or before
 UTC now minus 30 days. While private deletion progresses or a demo batch is full, the next pass runs
@@ -330,7 +330,33 @@ Metrics never label by technical ID or content. Queue snapshots are database-wid
 by each replica: select one replica or take a maximum, do not sum them. Attempt/deletion/recovery
 counters are per-process contributions and may be summed across replicas. These are operational
 diagnostics, not a transactional billing ledger. No migration, deployment, or default feature
-activation is introduced by this change; role separation remains in #17.
+activation is introduced by this change.
+
+## Runtime composition (issue #17)
+
+One backend artifact/image selects `Runtime:Role=Api|Worker` (environment variable
+`Runtime__Role`), defaulting to `Api`. Unknown roles fail startup. API composition owns
+authentication, ingress, management, SignalR and its PostgreSQL history listener;
+it never starts Delivery or retention workers. Worker composition registers only
+the processing handler, infrastructure, retention and the opt-in Delivery processor,
+with `/health/live` and `/health/ready` as its only HTTP routes. It has no management,
+ingress, authentication or SignalR surface. Keep its probe port internal.
+
+Both roles use database-independent liveness and database-connectivity readiness.
+Readiness does not attest schema compatibility or active processing. The `migrate`
+command applies EF migrations explicitly and exits, and `create-user` retains
+transactional Owner provisioning. Neither command starts HTTP or hosted workers;
+neither runtime migrates on startup. OpenAPI generation always composes the API
+without infrastructure, regardless of runtime configuration.
+
+On SIGTERM the host drains HTTP requests, stops the API listener, and cancels worker
+claims and outbound I/O within the default 30-second shutdown budget. Unfinished
+Attempts retain their leases and recover through the existing expiry/Abandoned path;
+shutdown cannot establish whether the remote receiver already acted. Compose grants
+40 seconds, uses one image for both roles and explicit one-shot tooling, and removes
+unused Redis. No Kubernetes packaging, production migration, deployment or default
+Delivery/Demo activation is introduced. See the [backend runbook](../apps/backend/README.md)
+for local commands and rollout order.
 
 ## Cross-cutting conventions
 

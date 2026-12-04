@@ -22,12 +22,49 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.OpenApi;
 
 var isCreateUserCommand = CreateUserCli.IsRequested(args);
+var isMigrateCommand = args is ["migrate"];
+var isCommand = isCreateUserCommand || isMigrateCommand;
 var isOpenApiGeneration = Assembly.GetEntryAssembly()?.GetName().Name == "GetDocument.Insider";
-var builder = WebApplication.CreateBuilder(isCreateUserCommand ? [] : args);
+var builder = WebApplication.CreateBuilder(isCommand ? [] : args);
+
+var role = isOpenApiGeneration ? "Api" : builder.Configuration["Runtime:Role"] ?? "Api";
+if (role is not ("Api" or "Worker"))
+{
+  Console.Error.WriteLine("Runtime:Role must be Api or Worker.");
+  Environment.ExitCode = 1;
+  return;
+}
 
 builder.AddObservability();
-builder.Services.AddApplication();
 builder.Services.Configure<Delivr.Application.Features.Demo.DemoOptions>(builder.Configuration.GetSection("Demo"));
+if (!isOpenApiGeneration)
+{
+  builder.Services.AddInfrastructure(builder.Configuration);
+  builder.Services.AddApiHealthChecks();
+}
+
+if (isCommand)
+{
+  builder.Services.AddScoped<Delivr.Application.Features.Auth.CreateUserHandler>();
+  await using var command = builder.Build();
+  Environment.ExitCode = isMigrateCommand
+      ? await MigrateCli.Run(command.Services, CancellationToken.None)
+      : await CreateUserCli.Run(command.Services, CancellationToken.None);
+  return;
+}
+
+if (role == "Worker")
+{
+  builder.Services.AddScoped<Delivr.Application.Features.Deliveries.ProcessDeliveryHandler>();
+  builder.Services.AddWorkers(builder.Configuration);
+  await using var worker = builder.Build();
+  worker.UsePrivacySafeTelemetry();
+  worker.MapApiHealthChecks();
+  await worker.RunAsync();
+  return;
+}
+
+builder.Services.AddApplication();
 builder.Services.AddSingleton(builder.Configuration.GetSection("Ingress").Get<IngressLimits>() ?? new IngressLimits());
 builder.Services.AddOpenApi(options =>
 {
@@ -40,13 +77,8 @@ builder.Services.AddSignalR();
 
 if (!isOpenApiGeneration)
 {
-  builder.Services.AddInfrastructure(builder.Configuration);
-  builder.Services.AddApiHealthChecks();
-  if (!isCreateUserCommand)
-  {
-    builder.Services.AddSingleton<IHistoryNotifications, SignalRHistoryNotifications>();
-    builder.Services.AddHistoryNotifications();
-  }
+  builder.Services.AddSingleton<IHistoryNotifications, SignalRHistoryNotifications>();
+  builder.Services.AddHistoryNotifications();
 }
 
 var dataProtection = builder.Services.AddDataProtection()
@@ -88,12 +120,6 @@ builder.Services.AddScoped<CurrentOrganization>();
 builder.Services.AddScoped<ICurrentOrganization>(provider => provider.GetRequiredService<CurrentOrganization>());
 
 var app = builder.Build();
-
-if (isCreateUserCommand)
-{
-  Environment.ExitCode = await CreateUserCli.Run(app.Services, CancellationToken.None);
-  return;
-}
 
 app.UsePrivacySafeTelemetry();
 app.UseAuthentication();

@@ -438,7 +438,7 @@ public sealed class DeliveryRepositoryTests(PostgreSqlFixture postgreSql)
       ["Delivery:Enabled"] = "true",
       ["Delivery:MaxConcurrency"] = "3"
     }).Build();
-    var collection = new ServiceCollection().AddLogging().AddApplication().AddInfrastructure(configuration);
+    var collection = new ServiceCollection().AddLogging().AddApplication().AddInfrastructure(configuration).AddWorkers(configuration);
     collection.AddSingleton<Delivr.Application.Abstractions.Security.ISecretProtector>(ControlledReceiver.SecretProtector);
     collection.AddHttpClient<IOutboundDelivery, HttpOutboundDelivery>().ConfigurePrimaryHttpMessageHandler(receiver.Connect);
     await using var services = collection.BuildServiceProvider();

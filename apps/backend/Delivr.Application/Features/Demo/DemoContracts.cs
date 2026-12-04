@@ -1,3 +1,5 @@
+using Delivr.Domain.Entities;
+
 namespace Delivr.Application.Features.Demo;
 
 public sealed class DemoOptions
@@ -9,9 +11,5 @@ public sealed record DemoState(Guid SessionId, Guid OrganizationId, Guid Project
     DateTimeOffset ExpiresAt, string Mode, int EventCount);
 public sealed record DemoUnavailable;
 public sealed record DemoRateLimited;
-public sealed record InvalidSimulatorMode;
-
-public static class SimulatorModes
-{
-  public static bool IsValid(string mode) => mode is "200" or "400" or "500" or "timeout" or "retry-after";
-}
+public sealed record DemoScenario(Organization Organization, Project Project, Source Source,
+    Destination Destination, Route Route, DemoSession Session);

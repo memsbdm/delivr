@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
 using Delivr.Application.Abstractions.Persistence;
-using Delivr.Application.Abstractions.Security;
 using Delivr.Application.Features.Demo;
 using Delivr.Domain.Entities;
 using Delivr.Domain.ValueObjects;
@@ -23,7 +22,7 @@ public sealed class DemoRepository(AppDbContext db, TimeProvider clock) : IDemoR
           .SingleOrDefaultAsync(cancellationToken);
 
   public async Task<OneOf<DemoState, DemoRateLimited>> Create(Guid? resetSessionId, string clientAddress,
-      ProtectedSecret secret, CancellationToken cancellationToken)
+      DemoScenario scenario, CancellationToken cancellationToken)
   {
     await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
     if (!await TakeRate(db, "provision:" + AddressKey(clientAddress), clock.GetUtcNow(), TimeSpan.FromHours(1), 5, cancellationToken))
@@ -35,24 +34,18 @@ public sealed class DemoRepository(AppDbContext db, TimeProvider clock) : IDemoR
       if (previous is not null)
         await DeleteOrganizations([previous.OrganizationId], cancellationToken);
     }
-    var organization = new Organization();
-    var project = new Project(organization.Id, ProjectName.Create("Fictional shop").AsT0);
-    var source = new Source(project.Id, SourceName.Create("Fictional payments").AsT0, RoutingKey.Generate());
-    var destination = new Destination(project.Id, DestinationName.Create("Destination Simulator").AsT0,
-        DestinationUrl.Restore("https://simulator.delivr.invalid/receive"), secret.Ciphertext, secret.KeyVersion)
-    { SimulatorMode = "200" };
-    var session = new DemoSession { OrganizationId = organization.Id, ExpiresAt = clock.GetUtcNow().AddHours(24) };
-    db.AddRange(organization, project, source, destination, new Route(project.Id, source.Id, destination.Id), session);
+    var (organization, project, source, destination, route, session) = scenario;
+    db.AddRange(organization, project, source, destination, route, session);
     db.Entry(project).Property("NormalizedName").CurrentValue = project.Name.NormalizedValue;
     await db.SaveChangesAsync(cancellationToken);
     await transaction.CommitAsync(cancellationToken);
-    return new DemoState(session.Id, organization.Id, project.Id, $"/ingress/{source.RoutingKey.Value}", session.ExpiresAt, "200", 0);
+    return new DemoState(session.Id, organization.Id, project.Id, $"/ingress/{source.RoutingKey.Value}", session.ExpiresAt, destination.SimulatorMode!, 0);
   }
 
-  public async Task<bool> SetMode(Guid sessionId, string mode, CancellationToken cancellationToken) =>
+  public async Task<bool> SetMode(Guid sessionId, SimulatorMode mode, CancellationToken cancellationToken) =>
       await db.Destinations.Where(destination => db.DemoSessions.Any(session => session.Id == sessionId
               && session.ExpiresAt > clock.GetUtcNow() && session.OrganizationId == destination.Project.OrganizationId))
-          .ExecuteUpdateAsync(setters => setters.SetProperty(destination => destination.SimulatorMode, mode), cancellationToken) == 1;
+          .ExecuteUpdateAsync(setters => setters.SetProperty(destination => destination.SimulatorMode, mode.Value), cancellationToken) == 1;
 
   public async Task<int> DeleteExpired(CancellationToken cancellationToken)
   {

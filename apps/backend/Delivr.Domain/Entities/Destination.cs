@@ -19,14 +19,15 @@ public sealed class Destination : IHasTimestamps
   public bool IsEnabled { get; private set; } = true;
   public DateTimeOffset? ArchivedAt { get; private set; }
   public bool IsArchived => ArchivedAt.HasValue;
-  public string? SimulatorMode { get; set; }
+  public string? SimulatorMode { get; private set; }
 
   public Destination(
       Guid projectId,
       DestinationName name,
       DestinationUrl url,
       byte[] encryptedSigningSecret,
-      string encryptionKeyVersion)
+      string encryptionKeyVersion,
+      SimulatorMode? simulatorMode = null)
   {
     Id = Guid.CreateVersion7();
     ProjectId = projectId;
@@ -34,6 +35,7 @@ public sealed class Destination : IHasTimestamps
     Url = url;
     EncryptedSigningSecret = encryptedSigningSecret;
     EncryptionKeyVersion = encryptionKeyVersion;
+    SimulatorMode = simulatorMode?.Value;
   }
 
   public void Update(DestinationName name, DestinationUrl url)

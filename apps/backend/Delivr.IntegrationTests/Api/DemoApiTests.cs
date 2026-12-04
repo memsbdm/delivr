@@ -110,7 +110,8 @@ public sealed class DemoApiTests(PostgreSqlFixture postgreSql)
     await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(postgreSql.ConnectionString).Options);
     await db.Database.EnsureDeletedAsync();
     await db.Database.MigrateAsync();
-    await using var factory = new DemoFactory(postgreSql.ConnectionString);
+    var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+    await using var factory = new DemoFactory(postgreSql.ConnectionString, mode == "500" ? clock : null);
     using var client = factory.CreateClient();
     var session = (await (await client.PostAsync("/api/demo/session", null)).Content.ReadFromJsonAsync<DemoState>())!;
     Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsJsonAsync("/api/demo/simulator", new { mode })).StatusCode);
@@ -127,6 +128,19 @@ public sealed class DemoApiTests(PostgreSqlFixture postgreSql)
     {
       Assert.Equal("30", attempt.ResponseHeaders["retry-after"]);
       Assert.InRange((delivery.NextAttemptAt!.Value - attempt.FinishedAt!.Value).TotalSeconds, 29, 31);
+    }
+    if (mode == "500")
+    {
+      Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsJsonAsync("/api/demo/simulator", new { mode = "200" })).StatusCode);
+      clock.SetUtcNow(delivery.NextAttemptAt!.Value);
+      await using var retryScope = factory.Services.CreateAsyncScope();
+      Assert.True(await retryScope.ServiceProvider.GetRequiredService<ProcessDeliveryHandler>().Handle(CancellationToken.None));
+      var recovered = (await client.GetFromJsonAsync<GetEventEndpoint.Response>($"/api/events/{accepted.EventId}"))!;
+      var completed = Assert.Single(recovered.Deliveries);
+      Assert.Equal("Delivered", completed.Status);
+      Assert.Equal(2, completed.Attempts.Count);
+      Assert.Contains(completed.Attempts, value => value.StatusCode == 500);
+      Assert.Contains(completed.Attempts, value => value.StatusCode == 200);
     }
     Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync("/api/demo/simulator", new { mode = "https://example.com" })).StatusCode);
   }

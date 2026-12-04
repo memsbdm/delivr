@@ -238,7 +238,8 @@ Demo mutations reject cross-origin browser requests and never replace a private 
 `Demo:Enabled` defaults to false. Enable it explicitly alongside signing-secret encryption keys
 and `Delivery:Enabled=true` to run the live scenario. Setting it false stops provisioning, reset,
 simulator changes, and demo ingress, including curl against an existing Source URL. Private ingress
-is unaffected. All API replicas must share this configuration. Reloadable configuration providers
+is unaffected. As an emergency isolation measure it also denies demo history reads and new realtime
+subscriptions; cleanup and already queued processing continue. All API replicas must share this configuration. Reloadable configuration providers
 apply the switch live; environment changes require restarting the processes.
 
 The real `/ingress/{routingKey}` persists Events and fan-out through the ordinary queue transaction.

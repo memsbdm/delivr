@@ -9,7 +9,7 @@ import {
   type EventPage,
   type GetEventEndpointResponse,
 } from "../api/generated/delivr";
-import { DemoService, fictionalEvent } from "./demo.service";
+import { DemoService, fictionalEvent, type DemoProblem } from "./demo.service";
 
 @Component({
   selector: "app-playground-page",
@@ -83,9 +83,32 @@ export class PlaygroundPage {
     }
   }
 
-  private showError(result: ApiResult): boolean {
+  private showError(result: ApiResult<DemoProblem>): boolean {
     if (result.ok) return false;
-    this.error.set(apiProblemMessage(result.problem));
+    const problem = result.problem;
+    switch (problem.kind) {
+      case "forbidden":
+        this.error.set(
+          "Open the playground directly in this browser, outside the private console.",
+        );
+        break;
+      case "rate-limited":
+        this.error.set(
+          problem.message + (problem.retryAfter ? ` Retry-After: ${problem.retryAfter}.` : ""),
+        );
+        break;
+      case "unauthorized":
+        this.error.set("Your demo session expired. Start a new demo.");
+        break;
+      case "validation":
+      case "network":
+      case "problem":
+      case "unexpected":
+        this.error.set(apiProblemMessage(problem));
+        break;
+      default:
+        problem satisfies never;
+    }
     return true;
   }
 }

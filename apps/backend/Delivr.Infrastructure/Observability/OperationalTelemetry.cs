@@ -13,7 +13,7 @@ public static class OperationalTelemetry
   public static readonly Histogram<double> AttemptDuration = Meter.CreateHistogram<double>("delivr.attempt.duration", "ms");
   public static readonly Counter<long> DeliveryOutcomes = Meter.CreateCounter<long>("delivr.delivery.outcomes");
   public static readonly Counter<long> LeaseRecoveries = Meter.CreateCounter<long>("delivr.lease.recoveries");
-  public static readonly Counter<long> Deleted = Meter.CreateCounter<long>("delivr.retention.deleted");
+  public static readonly Counter<long> RetentionDeletedRoots = Meter.CreateCounter<long>("delivr.retention.deleted");
   public static readonly Gauge<long> QueueDepth = Meter.CreateGauge<long>("delivr.queue.depth");
 
   public static Activity? Start(string operation)

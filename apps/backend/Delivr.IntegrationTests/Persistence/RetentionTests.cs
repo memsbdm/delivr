@@ -67,11 +67,11 @@ public sealed class RetentionTests(PostgreSqlFixture postgreSql)
     var source = new Source(project.Id, SourceName.Create("Source").AsT0, RoutingKey.Generate());
     var destination = new Destination(project.Id, DestinationName.Create("Receiver").AsT0,
         DestinationUrl.Create("https://example.com/events").AsT0, [9], "v1");
-    var events = Enumerable.Range(0, 70).Select(index => new Event(source.Id,
-        _clock.GetUtcNow().AddDays(-31).AddSeconds(index), [1], "text/plain", [], null)).ToArray();
+    var events = Enumerable.Range(0, 70).Select(_ => new Event(source.Id,
+        _clock.GetUtcNow().AddDays(-31), [1], "text/plain", [], null)).OrderBy(value => value.Id).ToArray();
     db.AddRange(source, destination);
     db.AddRange(events);
-    db.Add(new Delivery(events[0].Id, destination.Id, _clock.GetUtcNow()));
+    db.AddRange(events.Take(32).Select(value => new Delivery(value.Id, destination.Id, _clock.GetUtcNow())));
     await db.SaveChangesAsync();
     await using var locked = Context();
     await using var transaction = await locked.Database.BeginTransactionAsync();
@@ -88,10 +88,10 @@ public sealed class RetentionTests(PostgreSqlFixture postgreSql)
       Assert.All(batches, count => Assert.InRange(count, 0, 32));
       deleted += batches.Sum();
     }
-    Assert.Equal(69, deleted);
+    Assert.Equal(38, deleted);
     Assert.NotNull(await new EventRepository(db, _clock).Get(organization.Id, events[0].Id, deadline.Token));
     await transaction.RollbackAsync();
-    Assert.Equal(1, await new EventRepository(db, _clock).DeleteExpired(deadline.Token));
+    Assert.Equal(32, await new EventRepository(db, _clock).DeleteExpired(deadline.Token));
     Assert.Empty(await new EventRepository(db, _clock).List(organization.Id, new(), deadline.Token));
   }
 

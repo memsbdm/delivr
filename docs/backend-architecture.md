@@ -276,24 +276,28 @@ does not lose data; reconnect and Refresh history refetch authoritative retained
 
 ## Retention and privacy-safe observability (issue #16)
 
-`RetentionCleanupWorker` runs once per minute even when `Demo:Enabled` and `Delivery:Enabled`
-are false, without resolving encryption keys. Each pass preserves the existing 32-session/256-rate-window
-demo cleanup and deletes at most 32 private Events received at or before UTC now minus 30 days.
+`RetentionCleanupWorker` probes once per minute when idle, even when `Demo:Enabled` and
+`Delivery:Enabled` are false, without resolving encryption keys. Each pass preserves the existing
+32-session/256-rate-window demo cleanup and deletes at most 32 private Events received at or before
+UTC now minus 30 days. While private deletion progresses or a demo batch is full, the next pass runs
+after a 100 ms yield, without retaining locks. An expired backlog does not wait a minute between batches.
 The Event's reception instant anchors its entire history: Deliveries, Attempts, excerpts, and even
 recent Replays expire together, including Pending, Processing, or Paused work. Private Organizations
 and configuration survive; deleting an Event releases its Source-scoped Idempotency Key.
 Demo Organizations and their data instead use the session's absolute 24-hour expiry.
 
-Private cleanup selects identifiers only, locks the associated Destinations in ID order, then claims
+Private cleanup selects identifiers and reception instants only, locks the associated Destinations in ID order, then claims
 Events with `FOR UPDATE SKIP LOCKED`. An Event is skipped if any of its Destinations could not be
 locked. This preserves Destination-before-Delivery ordering with claims, completion, configuration,
-and Replay; concurrent cleaners never delete the same history twice. No lock spans outbound I/O.
+and Replay; concurrent cleaners never delete the same history twice. If a whole page is locked,
+keyset pagination continues beyond that page in a fresh transaction, including tied reception times,
+so an unavailable receiver cannot hide independent Events. No lock spans outbound I/O.
 A waiting Replay rechecks that its original still exists after taking the Destination lock and returns
 not found if retention won. Late completion cannot resurrect deleted history. A request already sent
 to a private receiver may still have an external effect after retention; fencing protects stored data,
 not the remote side effect. Data-free Event invalidations commit with deletion so history and
-statistics can refetch. Physical deletion is periodic, not an exact-time database TTL; a backlog or
-locked batch is retried on subsequent ticks. Monitor cleanup and queue health rather than treating
+statistics can refetch. Physical deletion is periodic, not an exact-time database TTL; a locked batch
+is retried on a subsequent probe. Monitor cleanup and queue health rather than treating
 30 days as a guarantee that every byte disappears at that exact instant.
 
 Telemetry is an explicit allowlist, not a blacklist of known secret field names. All built-in log

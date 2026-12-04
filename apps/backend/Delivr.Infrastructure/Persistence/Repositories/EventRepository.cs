@@ -16,38 +16,48 @@ public sealed class EventRepository(AppDbContext dbContext, TimeProvider timePro
 {
   public async Task<int> DeleteExpired(CancellationToken cancellationToken)
   {
-    await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
     var cutoff = timeProvider.GetUtcNow().AddDays(-30);
-    // Select only identifiers, never load retained bodies for maintenance.
-    var candidates = await dbContext.Database.SqlQuery<Guid>($"""
-        SELECT e."Id" AS "Value" FROM "Events" e
-        JOIN "Sources" s ON s."Id" = e."SourceId"
-        JOIN "Projects" p ON p."Id" = s."ProjectId"
-        WHERE e."ReceivedAt" <= {cutoff}
-          AND NOT EXISTS (SELECT 1 FROM "DemoSessions" demo WHERE demo."OrganizationId" = p."OrganizationId")
-        ORDER BY e."ReceivedAt", e."Id" LIMIT 32
-        """).ToArrayAsync(cancellationToken);
-    // Destination-before-Event/Delivery ordering also fences Replay and late completions.
-    // Never wait behind another worker's receiver lock, or delete an Event whose fan-out
-    // includes a receiver we could not lock.
-    var destinations = await dbContext.Database.SqlQuery<Guid>($"""
-        SELECT d."Id" AS "Value" FROM "Destinations" d
-        WHERE EXISTS (SELECT 1 FROM "Deliveries" work WHERE work."DestinationId" = d."Id" AND work."EventId" = ANY({candidates}))
-        ORDER BY d."Id" FOR UPDATE OF d SKIP LOCKED
-        """).ToArrayAsync(cancellationToken);
-    var ids = await dbContext.Database.SqlQuery<Guid>($"""
-        SELECT e."Id" AS "Value" FROM "Events" e
-        WHERE e."Id" = ANY({candidates})
-          AND NOT EXISTS (SELECT 1 FROM "Deliveries" work WHERE work."EventId" = e."Id"
-            AND NOT (work."DestinationId" = ANY({destinations})))
-        ORDER BY e."Id" FOR UPDATE OF e SKIP LOCKED
-        """).ToArrayAsync(cancellationToken);
-    // Notify while the ownership path still exists; PostgreSQL publishes only after commit.
-    foreach (var id in ids) await HistoryNotifications.EventChanged(dbContext, id, cancellationToken);
-    var deleted = await dbContext.Events.Where(value => ids.Contains(value.Id)).ExecuteDeleteAsync(cancellationToken);
-    await transaction.CommitAsync(cancellationToken);
-    return deleted;
+    var afterTime = DateTimeOffset.MinValue;
+    var afterId = Guid.Empty;
+    while (true)
+    {
+      await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+      // Keyset pagination lets a fully locked prefix yield to independent Events.
+      // Each transaction still examines at most 32 roots and never loads bodies.
+      var page = await dbContext.Database.SqlQuery<RetentionCandidate>($"""
+          SELECT e."Id", e."ReceivedAt" FROM "Events" e
+          JOIN "Sources" s ON s."Id" = e."SourceId"
+          JOIN "Projects" p ON p."Id" = s."ProjectId"
+          WHERE e."ReceivedAt" <= {cutoff} AND (e."ReceivedAt", e."Id") > ({afterTime}, {afterId})
+            AND NOT EXISTS (SELECT 1 FROM "DemoSessions" demo WHERE demo."OrganizationId" = p."OrganizationId")
+          ORDER BY e."ReceivedAt", e."Id" LIMIT 32
+          """).ToArrayAsync(cancellationToken);
+      if (page.Length == 0) return 0;
+      afterTime = page[^1].ReceivedAt;
+      afterId = page[^1].Id;
+      var candidates = page.Select(value => value.Id).ToArray();
+      // Preserve Destination-before-Event/Delivery ordering without waiting on busy receivers.
+      var destinations = await dbContext.Database.SqlQuery<Guid>($"""
+          SELECT d."Id" AS "Value" FROM "Destinations" d
+          WHERE EXISTS (SELECT 1 FROM "Deliveries" work WHERE work."DestinationId" = d."Id" AND work."EventId" = ANY({candidates}))
+          ORDER BY d."Id" FOR UPDATE OF d SKIP LOCKED
+          """).ToArrayAsync(cancellationToken);
+      var ids = await dbContext.Database.SqlQuery<Guid>($"""
+          SELECT e."Id" AS "Value" FROM "Events" e
+          WHERE e."Id" = ANY({candidates})
+            AND NOT EXISTS (SELECT 1 FROM "Deliveries" work WHERE work."EventId" = e."Id"
+              AND NOT (work."DestinationId" = ANY({destinations})))
+          ORDER BY e."Id" FOR UPDATE OF e SKIP LOCKED
+          """).ToArrayAsync(cancellationToken);
+      // Notify while the ownership path still exists; PostgreSQL publishes only after commit.
+      foreach (var id in ids) await HistoryNotifications.EventChanged(dbContext, id, cancellationToken);
+      var deleted = await dbContext.Events.Where(value => ids.Contains(value.Id)).ExecuteDeleteAsync(cancellationToken);
+      await transaction.CommitAsync(cancellationToken);
+      if (deleted > 0) return deleted;
+    }
   }
+
+  private sealed record RetentionCandidate(Guid Id, DateTimeOffset ReceivedAt);
 
   public async Task<EventStatistics> GetStatistics(Guid organizationId, StatisticsFilter filter, CancellationToken cancellationToken)
   {

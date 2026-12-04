@@ -135,15 +135,23 @@ public sealed class ObservabilityTests(PostgreSqlFixture postgreSql)
       Assert.Null(await scope.ServiceProvider.GetRequiredService<IDeliveryRepository>().StartNext(deadline.Token));
     Assert.Contains(traces.Items, item => item.Name == "delivery.recover_leases" && item.Data.Contains("[lease.recovered, 1]", StringComparison.Ordinal));
 
-    // The normal hosted service must run even with Demo and Delivery disabled and no configured encryption keys.
+    db.AddRange(Enumerable.Range(0, 70).Select(_ => new Event(source.Id, clock.GetUtcNow(), [1], "text/plain", [], null)));
+    await db.SaveChangesAsync(deadline.Token);
+    // Drain more than two batches without another minute-long idle delay, even with both features disabled.
     clock.Advance(TimeSpan.FromDays(30));
-    while (await db.Events.AnyAsync(deadline.Token)) await Task.Delay(10, deadline.Token);
-    while (!localLogs.Items.Any(item => item.Contains("2 private Events", StringComparison.Ordinal))) await Task.Delay(10, deadline.Token);
-    Assert.True(metrics.Reader.Collect());
+    var expiredAt = clock.GetUtcNow();
+    do
+    {
+      clock.Advance(TimeSpan.FromMilliseconds(100));
+      Assert.True(clock.GetUtcNow() - expiredAt < TimeSpan.FromSeconds(10), "An expired backlog must not wait a minute between small batches.");
+      await Task.Delay(10, deadline.Token);
+      Assert.True(metrics.Reader.Collect());
+    } while (await db.Events.AnyAsync(deadline.Token)
+        || !metrics.Items.Any(item => item.Name == "delivr.retention.deleted" && item.Tags.Contains("private_event", StringComparison.Ordinal) && item.Value == 72));
     Assert.Contains(metrics.Items, item => item.Name == "delivr.lease.recoveries" && item.Value == 1);
     Assert.Contains(metrics.Items, item => item.Name == "delivr.delivery.outcomes" && item.Tags.Contains("Delivered", StringComparison.Ordinal) && item.Value == 1);
     Assert.Contains(metrics.Items, item => item.Name == "delivr.attempt.duration" && item.Value > 0);
-    Assert.Contains(metrics.Items, item => item.Name == "delivr.retention.deleted" && item.Tags.Contains("private_event", StringComparison.Ordinal) && item.Value == 2);
+    Assert.Contains(metrics.Items, item => item.Name == "delivr.retention.deleted" && item.Tags.Contains("private_event", StringComparison.Ordinal) && item.Value == 72);
     Assert.Contains(metrics.Items, item => item.Name == "delivr.queue.depth");
     Assert.DoesNotContain(traces.Items, item => item.Data.Contains("secret-", StringComparison.Ordinal) || item.Data.Contains(ControlledReceiver.SigningSecret, StringComparison.Ordinal));
     Assert.DoesNotContain(logs.Items.Concat(localLogs.Items), item => item.Contains("secret-", StringComparison.Ordinal) || item.Contains(ControlledReceiver.SigningSecret, StringComparison.Ordinal));

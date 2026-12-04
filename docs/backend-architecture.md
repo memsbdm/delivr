@@ -160,6 +160,42 @@ Deliveries receive a null parent identifier. The self-reference prevents danglin
 cascading a single Delivery deletion into its Replays; deleting the Event can still remove its entire
 history. This change does not enable the processor or apply any production migration automatically.
 
+## History invalidation (issue #13)
+
+`/api/realtime` is a same-origin, cookie-authenticated SignalR hub. `Subscribe` accepts no tenant
+identifier: it resolves the User's current persisted Organization through the same authorization
+seam as management HTTP requests. Browser origins must match the request host. Connections close
+when the authentication ticket expires. Demo Session authentication remains in #15; anonymous
+clients cannot subscribe to private groups.
+
+Ingestion, Replay, claim, fenced completion, and lease recovery enqueue an Organization/Event hint
+with PostgreSQL `pg_notify` inside their existing transaction. Destination lifecycle changes enqueue
+one Organization-wide hint so bulk pauses never exceed the PostgreSQL payload bound. Duplicate
+ingress, failed transactions, empty claims, and rejected stale completions publish no changes.
+PostgreSQL delivers only after commit. Hints contain no payload, headers, secrets, response excerpts,
+or authoritative status values.
+
+Each API instance maintains one dedicated `LISTEN delivr_history` database session and forwards to
+its local SignalR groups. This works across API/worker processes without a Redis backplane; preserve
+the API listener registration when runtime roles are separated in #17. The database connection must
+support session-level LISTEN (direct PostgreSQL or session pooling, not transaction pooling).
+It retries outages every five seconds, detects broken idle connections with a 15-second keepalive,
+and sends a data-free resynchronization request after reconnecting. A bounded 256-hint buffer falls
+back to full HTTP resynchronization on overflow. This is not a durable event stream or delivery queue.
+
+Angular starts the connection only for an authenticated User and stops it on sign-out. Hints invalidate
+the generated Angular Query history keys and affected Event detail key; Organization-wide hints
+invalidate all retained Event detail queries. Successful initial connections and reconnects first
+invoke `Subscribe`, then invalidate through the same HTTP queries to recover missed hints. Both
+failed starts and later disconnects retry every five seconds. No SignalR message is written into the
+server-state cache. Future statistics queries (#14) must join this invalidation boundary.
+
+No schema migration is added, no production migration or deployment is performed, and the Delivery
+processor remains disabled by default. API and repository integration tests use real PostgreSQL and
+SignalR clients to cover authentication, persisted authorization, two-Organization/two-API isolation,
+commit/rollback ordering, Attempt transitions, pause/resume, lease recovery, and both connection
+resynchronization paths.
+
 ## Cross-cutting conventions
 
 - Expected business or validation failures are typed results; exceptions represent unexpected failures.

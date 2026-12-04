@@ -30,6 +30,7 @@ public sealed class DeliveryRepository(AppDbContext db, TimeProvider clock, IOpt
     if (!destination.IsEnabled || destination.IsArchived) replay.Pause();
     db.Deliveries.Add(replay);
     await db.SaveChangesAsync(cancellationToken);
+    await HistoryNotifications.EventChanged(db, eventId, cancellationToken);
     await transaction.CommitAsync(cancellationToken);
     return replay;
   }
@@ -71,6 +72,7 @@ public sealed class DeliveryRepository(AppDbContext db, TimeProvider clock, IOpt
     await db.Entry(delivery).Collection(value => value.Attempts).LoadAsync(cancellationToken);
     db.Attempts.Add(delivery.Start(clock, options.Value.LeaseDuration));
     await db.SaveChangesAsync(cancellationToken);
+    await HistoryNotifications.EventChanged(db, delivery.EventId, cancellationToken);
     await transaction.CommitAsync(cancellationToken);
     return delivery;
   }
@@ -97,6 +99,7 @@ public sealed class DeliveryRepository(AppDbContext db, TimeProvider clock, IOpt
         response.RetryAfter, Random.Shared.NextDouble());
     if (!enabled) delivery.Pause();
     await db.SaveChangesAsync(cancellationToken);
+    await HistoryNotifications.EventChanged(db, delivery.EventId, cancellationToken);
     await transaction.CommitAsync(cancellationToken);
     return true;
   }
@@ -130,6 +133,8 @@ public sealed class DeliveryRepository(AppDbContext db, TimeProvider clock, IOpt
       if (!destinations.Single(value => value.Id == delivery.DestinationId).IsEnabled) delivery.Pause();
     }
     await db.SaveChangesAsync(cancellationToken);
+    foreach (var eventId in expired.Select(value => value.EventId).Distinct())
+      await HistoryNotifications.EventChanged(db, eventId, cancellationToken);
     await transaction.CommitAsync(cancellationToken);
   }
 }

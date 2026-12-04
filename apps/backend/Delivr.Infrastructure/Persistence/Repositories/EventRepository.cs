@@ -42,6 +42,7 @@ public sealed class EventRepository(AppDbContext dbContext, TimeProvider timePro
     try
     {
       await dbContext.SaveChangesAsync(cancellationToken);
+      await HistoryNotifications.EventChanged(dbContext, value.Id, cancellationToken);
       await transaction.CommitAsync(cancellationToken);
       return new AcceptedEvent(value.Id, false);
     }

@@ -79,6 +79,7 @@ public sealed class DestinationRepository(AppDbContext dbContext) : IDestination
       else delivery.Pause();
     }
     await dbContext.SaveChangesAsync(cancellationToken);
+    await HistoryNotifications.OrganizationChanged(dbContext, organizationId, cancellationToken);
     await transaction.CommitAsync(cancellationToken);
     return destination;
   }

@@ -5,12 +5,14 @@ using Delivr.Api.Features.Auth;
 using Delivr.Api.Features.Destinations;
 using Delivr.Api.Features.Events;
 using Delivr.Api.Features.Projects;
+using Delivr.Api.Features.Realtime;
 using Delivr.Api.Features.Routes;
 using Delivr.Api.Features.Sources;
 using Delivr.Api.Health;
 using Delivr.Api.Observability;
 using Delivr.Application;
 using Delivr.Application.Abstractions.Authorization;
+using Delivr.Application.Abstractions.Realtime;
 using Delivr.Application.Features.Events;
 using Delivr.Infrastructure;
 using Delivr.Infrastructure.Persistence;
@@ -32,11 +34,17 @@ builder.Services.AddOpenApi(options =>
       : OpenApiOptions.CreateDefaultSchemaReferenceId(jsonTypeInfo);
 });
 builder.Services.AddProblemDetails();
+builder.Services.AddSignalR();
 
 if (!isOpenApiGeneration)
 {
   builder.Services.AddInfrastructure(builder.Configuration);
   builder.Services.AddApiHealthChecks();
+  if (!isCreateUserCommand)
+  {
+    builder.Services.AddSingleton<IHistoryNotifications, SignalRHistoryNotifications>();
+    builder.Services.AddHostedService<HistoryNotificationListener>();
+  }
 }
 
 var dataProtection = builder.Services.AddDataProtection()
@@ -73,7 +81,8 @@ builder.Services
 
 builder.Services.AddAuthorization();
 builder.Services.AddHttpContextAccessor();
-builder.Services.AddScoped<ICurrentOrganization, CurrentOrganization>();
+builder.Services.AddScoped<CurrentOrganization>();
+builder.Services.AddScoped<ICurrentOrganization>(provider => provider.GetRequiredService<CurrentOrganization>());
 
 var app = builder.Build();
 
@@ -93,6 +102,8 @@ api.MapProjectEndpoints();
 api.MapRouteEndpoints();
 api.MapSourceEndpoints();
 api.MapEventEndpoints();
+app.MapHub<HistoryHub>("/api/realtime", options => options.CloseOnAuthenticationExpiration = true)
+    .RequireAuthorization();
 app.MapIngestEventEndpoint();
 
 if (!isOpenApiGeneration)

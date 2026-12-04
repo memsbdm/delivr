@@ -1,7 +1,9 @@
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading.Channels;
 using Delivr.Api.Features.Destinations;
 using Delivr.Api.Features.Events;
 using Delivr.Application.Abstractions.Outbound;
@@ -16,8 +18,11 @@ using Delivr.Infrastructure.Security;
 using Delivr.IntegrationTests.Infrastructure;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,6 +36,217 @@ namespace Delivr.IntegrationTests.Api;
 [Collection(PostgreSqlTestGroup.Name)]
 public sealed class EventApiTests(PostgreSqlFixture postgreSql)
 {
+  [Fact]
+  public async Task RealtimeRequiresAnAuthenticatedSession()
+  {
+    await using var factory = await CreateFactory();
+    using var client = factory.CreateClient();
+    Assert.Equal(HttpStatusCode.Unauthorized,
+        (await client.PostAsync("/api/realtime/negotiate?negotiateVersion=1", null)).StatusCode);
+    await Seed(factory);
+    var cookie = (await Login(client)).Headers.GetValues("Set-Cookie").Single().Split(';')[0];
+    await using var crossOrigin = RealtimeConnection(factory, cookie, "https://foreign.example");
+    await crossOrigin.StartAsync();
+    var denied = await Record.ExceptionAsync(() => crossOrigin.InvokeAsync("Subscribe"));
+    Assert.True(denied is Microsoft.AspNetCore.SignalR.HubException or OperationCanceledException);
+  }
+
+  [Fact]
+  public async Task RealtimeInvalidatesOnlyThePersistedOrganizationAndReconnectReadsMissedHistory()
+  {
+    await using var factory = await CreateFactory();
+    var source = await Seed(factory);
+    var other = await Seed(factory, "other@example.com");
+    await using var secondApi = new EventFactory(postgreSql.ConnectionString);
+    using var client = factory.CreateClient();
+    using var outsider = factory.CreateClient();
+    var cookie = (await Login(client)).Headers.GetValues("Set-Cookie").Single().Split(';')[0];
+    var otherCookie = (await outsider.PostAsJsonAsync("/api/login", new { email = "other@example.com", password = "secret123" }))
+        .Headers.GetValues("Set-Cookie").Single().Split(';')[0];
+    await using var connection = RealtimeConnection(secondApi, cookie);
+    await using var otherConnection = RealtimeConnection(factory, otherCookie);
+    var hints = Channel.CreateUnbounded<HistoryHint>();
+    var otherHints = Channel.CreateUnbounded<HistoryHint>();
+    connection.On<HistoryHint>("HistoryChanged", value => hints.Writer.TryWrite(value));
+    otherConnection.On<HistoryHint>("HistoryChanged", value => otherHints.Writer.TryWrite(value));
+    await connection.StartAsync();
+    await connection.InvokeAsync("Subscribe");
+    await otherConnection.StartAsync();
+    await otherConnection.InvokeAsync("Subscribe");
+    // A caller cannot name another Organization's group.
+    await Assert.ThrowsAsync<Microsoft.AspNetCore.SignalR.HubException>(
+        () => otherConnection.InvokeAsync("Subscribe", Guid.NewGuid()));
+    var accepted = await Send(client, source);
+    var hint = await hints.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+    Assert.Equal(accepted.EventId, hint.EventId);
+    Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/api/events/{hint.EventId}")).StatusCode);
+    Assert.False(otherHints.Reader.TryRead(out _));
+    var foreign = await Send(outsider, other);
+    Assert.Equal(foreign.EventId, (await otherHints.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10))).EventId);
+    Assert.False(hints.Reader.TryRead(out _));
+    await connection.StopAsync();
+    var missed = await Send(client, source);
+    await connection.StartAsync();
+    await connection.InvokeAsync("Subscribe");
+    var resynchronized = (await client.GetFromJsonAsync<EventPageResponse>("/api/events"))!;
+    Assert.Contains(resynchronized.Items, value => value.Id == missed.EventId);
+    Assert.DoesNotContain(resynchronized.Items, value => value.Id == foreign.EventId);
+    var afterReconnect = await Send(client, source);
+    Assert.Equal(afterReconnect.EventId, (await hints.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10))).EventId);
+  }
+
+  [Fact]
+  public async Task RealtimeResynchronizesAfterDatabaseListenerReconnectAndReauthorizesSubscriptions()
+  {
+    await using var factory = await CreateFactory();
+    var source = await Seed(factory);
+    using var client = factory.CreateClient();
+    var cookie = (await Login(client)).Headers.GetValues("Set-Cookie").Single().Split(';')[0];
+    await using var connection = RealtimeConnection(factory, cookie);
+    var resync = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    connection.On("Resynchronize", () => resync.TrySetResult());
+    await connection.StartAsync();
+    await connection.InvokeAsync("Subscribe");
+    await using (var scope = factory.Services.CreateAsyncScope())
+    {
+      var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+      await db.Database.ExecuteSqlRawAsync("""
+          SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+          WHERE application_name = 'Delivr.History' AND datname = current_database()
+          """);
+    }
+    var missed = await Send(client, source);
+    await resync.Task.WaitAsync(TimeSpan.FromSeconds(15));
+    Assert.Contains((await client.GetFromJsonAsync<EventPageResponse>("/api/events"))!.Items, value => value.Id == missed.EventId);
+    await connection.StopAsync();
+    // The cookie still authenticates, but the persisted User no longer authorizes a group.
+    await using (var scope = factory.Services.CreateAsyncScope())
+      await scope.ServiceProvider.GetRequiredService<AppDbContext>().Users.ExecuteDeleteAsync();
+    await connection.StartAsync();
+    var denied = await Record.ExceptionAsync(() => connection.InvokeAsync("Subscribe"));
+    Assert.True(denied is Microsoft.AspNetCore.SignalR.HubException or OperationCanceledException);
+    Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/events")).StatusCode);
+  }
+
+  [Fact]
+  public async Task RealtimeRefreshesAttemptsPauseResumeRecoveryAndCompletion()
+  {
+    await using var factory = await CreateFactory();
+    var source = await Seed(factory);
+    using var client = factory.CreateClient();
+    var cookie = (await Login(client)).Headers.GetValues("Set-Cookie").Single().Split(';')[0];
+    await using var connection = RealtimeConnection(factory, cookie);
+    var hints = Channel.CreateUnbounded<HistoryHint>();
+    connection.On<HistoryHint>("HistoryChanged", value => hints.Writer.TryWrite(value));
+    await connection.StartAsync();
+    await connection.InvokeAsync("Subscribe");
+    var accepted = await Send(client, source);
+    async Task<Delivr.Application.Features.Events.DeliverySummary> Read(string status, bool wholeOrganization = false)
+    {
+      Assert.Equal(wholeOrganization ? null : accepted.EventId,
+          (await hints.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10))).EventId);
+      var delivery = Assert.Single((await client.GetFromJsonAsync<EventDetailResponse>($"/api/events/{accepted.EventId}"))!.Deliveries);
+      Assert.Equal(status, delivery.Status);
+      return delivery;
+    }
+    var initial = await Read("Pending");
+    await using var scope = factory.Services.CreateAsyncScope();
+    var repository = scope.ServiceProvider.GetRequiredService<IDeliveryRepository>();
+    var processing = (await repository.StartNext(CancellationToken.None))!;
+    Assert.Equal("Started", Assert.Single((await Read("Processing")).Attempts).Outcome);
+    Assert.True(await repository.Complete(processing, new(503, null, [], [], null), CancellationToken.None));
+    Assert.Equal(503, Assert.Single((await Read("Retrying")).Attempts).StatusCode);
+    var path = $"/api/projects/{source.ProjectId}/destinations/{initial.DestinationId}/enabled";
+    Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync(path, new { enabled = false })).StatusCode);
+    await Read("Paused", true);
+    Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync(path, new { enabled = true })).StatusCode);
+    await Read("Retrying", true);
+    var clock = (FakeTimeProvider)factory.Services.GetRequiredService<TimeProvider>();
+    clock.Advance(TimeSpan.FromDays(1));
+    processing = (await repository.StartNext(CancellationToken.None))!;
+    await Read("Processing");
+    clock.Advance(TimeSpan.FromDays(1));
+    Assert.Null(await repository.StartNext(CancellationToken.None));
+    Assert.Equal("Abandoned", (await Read("Retrying")).Attempts[1].Outcome);
+    Assert.False(await repository.Complete(processing, new(204, null, [], [], null), CancellationToken.None));
+    clock.Advance(TimeSpan.FromDays(1));
+    processing = (await repository.StartNext(CancellationToken.None))!;
+    await Read("Processing");
+    Assert.True(await repository.Complete(processing, new(204, null, [], [], null), CancellationToken.None));
+    Assert.Equal(3, (await Read("Delivered")).Attempts.Count);
+  }
+
+  [Theory]
+  [InlineData(false)]
+  [InlineData(true)]
+  public async Task RealtimeIsPublishedOnlyAfterCommitAndDiscardedOnRollback(bool rollback)
+  {
+    var gate = new CommitGate();
+    await using var factory = await CreateFactory(gate);
+    var source = await Seed(factory);
+    using var client = factory.CreateClient();
+    var accepted = await Send(client, source);
+    var cookie = (await Login(client)).Headers.GetValues("Set-Cookie").Single().Split(';')[0];
+    var path = $"/api/events/{accepted.EventId}";
+    var original = Assert.Single((await client.GetFromJsonAsync<EventDetailResponse>(path))!.Deliveries);
+    await using var connection = RealtimeConnection(factory, cookie);
+    var hints = Channel.CreateUnbounded<HistoryHint>();
+    connection.On<HistoryHint>("HistoryChanged", value => hints.Writer.TryWrite(value));
+    await connection.StartAsync();
+    await connection.InvokeAsync("Subscribe");
+    gate.Armed = true;
+    var replay = client.PostAsync($"{path}/deliveries/{original.Id}/replay", null);
+    await gate.Reached.Task.WaitAsync(TimeSpan.FromSeconds(10));
+    try
+    {
+      Assert.Single((await client.GetFromJsonAsync<EventDetailResponse>(path))!.Deliveries);
+      await Task.Delay(250);
+      Assert.False(hints.Reader.TryRead(out _));
+    }
+    finally { gate.Release.TrySetResult(rollback); }
+    Assert.Equal(rollback ? HttpStatusCode.InternalServerError : HttpStatusCode.Created, (await replay).StatusCode);
+    if (!rollback)
+    {
+      Assert.Equal(accepted.EventId, (await hints.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10))).EventId);
+      Assert.Equal(2, (await client.GetFromJsonAsync<EventDetailResponse>(path))!.Deliveries.Count);
+    }
+    else
+    {
+      // A later committed notification is a barrier: a rolled-back Replay must never precede it.
+      var marker = await Send(client, source);
+      Assert.Equal(marker.EventId, (await hints.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10))).EventId);
+      Assert.Single((await client.GetFromJsonAsync<EventDetailResponse>(path))!.Deliveries);
+    }
+  }
+
+  private sealed class CommitGate : DbTransactionInterceptor
+  {
+    public bool Armed { get; set; }
+    public TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public TaskCompletionSource<bool> Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public override async ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction,
+        TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
+    {
+      if (!Armed) return result;
+      Armed = false;
+      Reached.TrySetResult();
+      if (await Release.Task.WaitAsync(cancellationToken)) throw new InvalidOperationException("Controlled rollback.");
+      return result;
+    }
+  }
+
+  private sealed record HistoryHint(Guid? EventId);
+
+  private static HubConnection RealtimeConnection(EventFactory factory, string cookie, string? origin = null) =>
+      new HubConnectionBuilder().WithUrl("http://localhost/api/realtime", options =>
+      {
+        options.Transports = HttpTransportType.LongPolling;
+        options.HttpMessageHandlerFactory = _ => factory.Server.CreateHandler();
+        options.Headers["Cookie"] = cookie;
+        if (origin is not null) options.Headers["Origin"] = origin;
+      }).Build();
+
   [Theory]
   [InlineData(204)]
   [InlineData(400)]
@@ -607,12 +823,12 @@ public sealed class EventApiTests(PostgreSqlFixture postgreSql)
     public override bool CanSeek => false;
   }
 
-  private async Task<EventFactory> CreateFactory()
+  private async Task<EventFactory> CreateFactory(CommitGate? gate = null)
   {
     await using var context = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(postgreSql.ConnectionString).Options);
     await context.Database.EnsureDeletedAsync();
     await context.Database.MigrateAsync();
-    return new(postgreSql.ConnectionString);
+    return new(postgreSql.ConnectionString, gate);
   }
 
   private static async Task<Source> Seed(EventFactory factory, string email = "owner@example.com")
@@ -637,7 +853,7 @@ public sealed class EventApiTests(PostgreSqlFixture postgreSql)
     return source;
   }
 
-  private sealed class EventFactory(string connectionString) : WebApplicationFactory<Program>
+  private sealed class EventFactory(string connectionString, CommitGate? gate = null) : WebApplicationFactory<Program>
   {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -645,6 +861,7 @@ public sealed class EventApiTests(PostgreSqlFixture postgreSql)
       builder.UseSetting("ConnectionStrings:Delivr", connectionString);
       builder.ConfigureServices(services =>
       {
+        if (gate is not null) services.ConfigureDbContext<AppDbContext>(options => options.AddInterceptors(gate));
         services.AddSingleton<ISecretProtector>(ControlledReceiver.SecretProtector);
         services.RemoveAll<TimeProvider>();
         services.AddSingleton<TimeProvider>(new FakeTimeProvider(new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero)));

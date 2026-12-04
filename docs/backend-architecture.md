@@ -188,7 +188,9 @@ the generated Angular Query history keys and affected Event detail key; Organiza
 invalidate all retained Event detail queries. Successful initial connections and reconnects first
 invoke `Subscribe`, then invalidate through the same HTTP queries to recover missed hints. Both
 failed starts and later disconnects retry every five seconds. No SignalR message is written into the
-server-state cache. Future statistics queries (#14) must join this invalidation boundary.
+server-state cache. Invalidation first cancels matching reads, including first loads without cached
+data, so a pre-commit response cannot satisfy a post-commit refresh. Future statistics queries (#14)
+must join this invalidation boundary.
 
 No schema migration is added, no production migration or deployment is performed, and the Delivery
 processor remains disabled by default. API and repository integration tests use real PostgreSQL and

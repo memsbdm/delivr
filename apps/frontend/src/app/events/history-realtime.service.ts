@@ -1,6 +1,6 @@
 import { Service, effect, inject } from "@angular/core";
 import { HubConnectionBuilder, LogLevel } from "@microsoft/signalr";
-import { QueryClient } from "@tanstack/angular-query";
+import { QueryClient, type QueryFilters } from "@tanstack/angular-query";
 import { getGetEventQueryKey, getListEventsQueryKey } from "../api/generated/delivr";
 import { AuthService } from "../auth/auth.service";
 
@@ -20,6 +20,10 @@ export class HistoryRealtimeService {
       let active = true;
       let retry: ReturnType<typeof setTimeout> | undefined;
 
+      const scheduleRestart = () => {
+        clearTimeout(retry);
+        if (active) retry = setTimeout(() => void start(), 5000);
+      };
       const resynchronize = async () => {
         await connection.invoke("Subscribe");
         if (active) await this.invalidate();
@@ -35,8 +39,7 @@ export class HistoryRealtimeService {
         } catch {
           // Automatic reconnect does not cover initial start or a failed subscription.
           await connection.stop();
-          clearTimeout(retry);
-          if (active) retry = setTimeout(() => void start(), 5000);
+          scheduleRestart();
         }
       };
       connection.on("HistoryChanged", (hint: unknown) => {
@@ -60,12 +63,7 @@ export class HistoryRealtimeService {
           await connection.stop();
         }
       });
-      connection.onclose(() => {
-        if (active) {
-          clearTimeout(retry);
-          retry = setTimeout(() => void start(), 5000);
-        }
-      });
+      connection.onclose(scheduleRestart);
       void start();
       onCleanup(() => {
         active = false;
@@ -76,17 +74,22 @@ export class HistoryRealtimeService {
   }
 
   private async invalidate(eventId?: string): Promise<void> {
-    await Promise.all([
-      this.queries.invalidateQueries({ queryKey: getListEventsQueryKey() }),
-      this.queries.invalidateQueries(
-        eventId
-          ? { queryKey: getGetEventQueryKey(eventId) }
-          : {
-              predicate: (query) =>
-                typeof query.queryKey[0] === "string" &&
-                query.queryKey[0].startsWith(getGetEventQueryKey("")[0]),
-            },
-      ),
-    ]);
+    const affected: QueryFilters[] = [
+      { queryKey: getListEventsQueryKey() },
+      eventId
+        ? { queryKey: getGetEventQueryKey(eventId) }
+        : {
+            predicate: (query) =>
+              typeof query.queryKey[0] === "string" &&
+              query.queryKey[0].startsWith(getGetEventQueryKey("")[0]),
+          },
+    ];
+    await Promise.all(
+      affected.map(async (filters) => {
+        // Invalidation alone reuses an in-flight first read, which may predate the commit.
+        await this.queries.cancelQueries(filters);
+        await this.queries.invalidateQueries(filters);
+      }),
+    );
   }
 }

@@ -43,7 +43,7 @@ if (!isOpenApiGeneration)
   if (!isCreateUserCommand)
   {
     builder.Services.AddSingleton<IHistoryNotifications, SignalRHistoryNotifications>();
-    builder.Services.AddHostedService<HistoryNotificationListener>();
+    builder.Services.AddHistoryNotifications();
   }
 }
 

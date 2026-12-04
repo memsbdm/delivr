@@ -235,6 +235,10 @@ export interface RouteResponse {
   createdAt: string;
 }
 
+export interface SetDestinationEnabledEndpointRequest {
+  enabled: boolean;
+}
+
 export interface SetSourceEnabledEndpointRequest {
   enabled: boolean;
 }
@@ -1203,6 +1207,99 @@ export const injectArchiveDestination = <TError = void, TContext = unknown>(opti
   const archiveDestinationMutationOptions = getArchiveDestinationMutationOptions(http, options);
 
   return injectMutation(() => archiveDestinationMutationOptions);
+};
+
+export const setDestinationEnabled = (
+  http: HttpClient,
+  projectId: string,
+  destinationId: string,
+  setDestinationEnabledEndpointRequest: SetDestinationEnabledEndpointRequest,
+  options?: { signal?: AbortSignal | null },
+): Promise<DestinationResponse> => {
+  const url = `/api/projects/${projectId}/destinations/${destinationId}/enabled`;
+  const request$ = http.put<DestinationResponse>(url, setDestinationEnabledEndpointRequest);
+  if (options?.signal) {
+    return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, "abort"))));
+  }
+  return lastValueFrom(request$);
+};
+
+export const getSetDestinationEnabledMutationKey = () => ["setDestinationEnabled"] as const;
+
+export const getSetDestinationEnabledMutationOptions = <
+  TError = void | ProblemDetails,
+  TContext = unknown,
+>(
+  http: HttpClient,
+  options?: {
+    mutation?: CreateMutationOptions<
+      Awaited<ReturnType<typeof setDestinationEnabled>>,
+      TError,
+      SetDestinationEnabledMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+): CreateMutationOptions<
+  Awaited<ReturnType<typeof setDestinationEnabled>>,
+  TError,
+  SetDestinationEnabledMutationVariables,
+  TContext
+> => {
+  const mutationKey = getSetDestinationEnabledMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof setDestinationEnabled>>,
+    SetDestinationEnabledMutationVariables
+  > = (props) => {
+    const { projectId, destinationId, data } = props ?? {};
+
+    return setDestinationEnabled(http, projectId, destinationId, data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SetDestinationEnabledMutationResult = NonNullable<
+  Awaited<ReturnType<typeof setDestinationEnabled>>
+>;
+export type SetDestinationEnabledMutationBody = SetDestinationEnabledEndpointRequest;
+export type SetDestinationEnabledMutationError = void | ProblemDetails;
+export type SetDestinationEnabledMutationVariables = {
+  projectId: string;
+  destinationId: string;
+  data: SetDestinationEnabledEndpointRequest;
+};
+
+export const injectSetDestinationEnabled = <
+  TError = void | ProblemDetails,
+  TContext = unknown,
+>(options?: {
+  mutation?: CreateMutationOptions<
+    Awaited<ReturnType<typeof setDestinationEnabled>>,
+    TError,
+    SetDestinationEnabledMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): CreateMutationResult<
+  Awaited<ReturnType<typeof setDestinationEnabled>>,
+  TError,
+  SetDestinationEnabledMutationVariables,
+  TContext
+> => {
+  const http = inject(HttpClient);
+  const setDestinationEnabledMutationOptions = getSetDestinationEnabledMutationOptions(
+    http,
+    options,
+  );
+
+  return injectMutation(() => setDestinationEnabledMutationOptions);
 };
 
 export const rotateDestinationSigningSecret = (

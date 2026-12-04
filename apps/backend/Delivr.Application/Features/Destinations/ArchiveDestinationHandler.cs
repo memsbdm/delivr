@@ -18,17 +18,13 @@ public sealed class ArchiveDestinationHandler(
   {
     var organizationId = await currentOrganization.GetOrganizationId(cancellationToken);
     if (!organizationId.HasValue) return new OrganizationAccessDenied();
-    var destination = await destinations.GetById(
+    var destination = await destinations.Archive(
         organizationId.Value,
         command.ProjectId,
         command.DestinationId,
+        timeProvider.GetUtcNow(),
         cancellationToken);
     if (destination is null) return new DestinationNotFound();
-    if (!destination.IsArchived)
-    {
-      destination.Archive(timeProvider.GetUtcNow());
-      await destinations.Update(destination, cancellationToken);
-    }
     return destination;
   }
 }

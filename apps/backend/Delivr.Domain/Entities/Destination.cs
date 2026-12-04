@@ -42,6 +42,11 @@ public sealed class Destination : IHasTimestamps
     Url = url;
   }
 
+  public void SetEnabled(bool enabled)
+  {
+    if (!IsArchived) IsEnabled = enabled;
+  }
+
   public void Archive(DateTimeOffset archivedAt)
   {
     ArchivedAt ??= archivedAt;

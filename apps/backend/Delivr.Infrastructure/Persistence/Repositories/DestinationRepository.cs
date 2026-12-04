@@ -40,6 +40,49 @@ public sealed class DestinationRepository(AppDbContext dbContext) : IDestination
   public Task Update(Destination destination, CancellationToken cancellationToken) =>
       dbContext.SaveChangesAsync(cancellationToken);
 
+  public Task<Destination?> SetEnabled(Guid organizationId, Guid projectId, Guid destinationId,
+      bool enabled, CancellationToken cancellationToken) =>
+      ChangeLifecycle(organizationId, projectId, destinationId, enabled, null, cancellationToken);
+
+  public Task<Destination?> Archive(Guid organizationId, Guid projectId, Guid destinationId,
+      DateTimeOffset archivedAt, CancellationToken cancellationToken) =>
+      ChangeLifecycle(organizationId, projectId, destinationId, false, archivedAt, cancellationToken);
+
+  private async Task<Destination?> ChangeLifecycle(Guid organizationId, Guid projectId, Guid destinationId,
+      bool enabled, DateTimeOffset? archivedAt, CancellationToken cancellationToken)
+  {
+    await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+    var selected = await dbContext.Destinations.FromSqlInterpolated($"""
+        SELECT d.* FROM "Destinations" d JOIN "Projects" p ON p."Id" = d."ProjectId"
+        WHERE d."Id" = {destinationId} AND d."ProjectId" = {projectId}
+          AND p."OrganizationId" = {organizationId}
+        FOR UPDATE OF d
+        """).ToListAsync(cancellationToken);
+    var destination = selected.SingleOrDefault();
+    if (destination is null) return null;
+    await dbContext.Entry(destination).ReloadAsync(cancellationToken);
+    if (destination.IsArchived) return destination;
+    if (archivedAt.HasValue) destination.Archive(archivedAt.Value);
+    else destination.SetEnabled(enabled);
+    var deliveries = await dbContext.Deliveries.FromSqlInterpolated($"""
+        SELECT * FROM "Deliveries" WHERE "DestinationId" = {destinationId}
+          AND "Status" IN ('Pending', 'Retrying', 'Paused') ORDER BY "Id" FOR UPDATE
+        """).ToListAsync(cancellationToken);
+    foreach (var delivery in deliveries)
+    {
+      await dbContext.Entry(delivery).ReloadAsync(cancellationToken);
+      if (enabled)
+      {
+        await dbContext.Entry(delivery).Collection(value => value.Attempts).LoadAsync(cancellationToken);
+        delivery.Resume();
+      }
+      else delivery.Pause();
+    }
+    await dbContext.SaveChangesAsync(cancellationToken);
+    await transaction.CommitAsync(cancellationToken);
+    return destination;
+  }
+
   public async Task<IReadOnlyList<ProtectedSecret>> GetSigningSecrets(
       Guid destinationId, DateTimeOffset now, CancellationToken cancellationToken)
   {

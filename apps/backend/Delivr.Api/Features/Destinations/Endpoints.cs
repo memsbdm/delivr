@@ -11,6 +11,7 @@ public static class Endpoints
     destinations.MapGetDestinationEndpoint();
     destinations.MapCreateDestinationEndpoint();
     destinations.MapUpdateDestinationEndpoint();
+    destinations.MapSetDestinationEnabledEndpoint();
     destinations.MapArchiveDestinationEndpoint();
     destinations.MapRotateDestinationSigningSecretEndpoint();
     return destinations;

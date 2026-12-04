@@ -31,6 +31,116 @@ namespace Delivr.IntegrationTests.Api;
 [Collection(PostgreSqlTestGroup.Name)]
 public sealed class EventApiTests(PostgreSqlFixture postgreSql)
 {
+  [Theory]
+  [InlineData(false)]
+  [InlineData(true)]
+  public async Task OwnerCanStillStopQueuedTrafficAfterProjectArchival(bool archiveDestination)
+  {
+    await using var factory = await CreateFactory();
+    var source = await Seed(factory);
+    using var client = factory.CreateClient();
+    var accepted = await Send(client, source);
+    await Login(client);
+    var history = (await client.GetFromJsonAsync<EventDetailResponse>($"/api/events/{accepted.EventId}"))!;
+    var destination = Assert.Single(history.Deliveries);
+    Assert.Equal(HttpStatusCode.OK, (await client.PostAsync($"/api/projects/{source.ProjectId}/archive", null)).StatusCode);
+    var path = $"/api/projects/{source.ProjectId}/destinations/{destination.DestinationId}";
+    var stopped = archiveDestination ? await client.DeleteAsync(path)
+        : await client.PutAsJsonAsync($"{path}/enabled", new { enabled = false });
+    Assert.Equal(HttpStatusCode.OK, stopped.StatusCode);
+    var retained = (await client.GetFromJsonAsync<EventDetailResponse>($"/api/events/{accepted.EventId}"))!;
+    Assert.Equal("Paused", Assert.Single(retained.Deliveries).Status);
+    Assert.Equal(destination.Id, Assert.Single(retained.Deliveries).Id);
+    await using var scope = factory.Services.CreateAsyncScope();
+    Assert.Null(await scope.ServiceProvider.GetRequiredService<IDeliveryRepository>().StartNext(CancellationToken.None));
+  }
+
+  [Theory]
+  [InlineData("destinations")]
+  [InlineData("sources")]
+  [InlineData("projects")]
+  public async Task ArchivalHidesConfigurationButRetainsAuthorizedHistory(string configuration)
+  {
+    await using var factory = await CreateFactory();
+    var source = await Seed(factory);
+    var other = await Seed(factory, "other@example.com");
+    using var client = factory.CreateClient();
+    var accepted = await Send(client, source);
+    await Login(client);
+    var history = (await client.GetFromJsonAsync<EventDetailResponse>($"/api/events/{accepted.EventId}"))!;
+    var destination = Assert.Single(history.Deliveries);
+    var list = configuration == "projects" ? "/api/projects" : $"/api/projects/{source.ProjectId}/{configuration}";
+    var id = configuration switch { "projects" => source.ProjectId, "sources" => source.Id, _ => destination.DestinationId };
+    var path = $"{list}/{id}";
+    Task<HttpResponseMessage> Archive(HttpClient caller) => configuration == "projects"
+        ? caller.PostAsync($"{path}/archive", null) : caller.DeleteAsync(path);
+    Assert.Equal(HttpStatusCode.OK, (await Archive(client)).StatusCode);
+    Assert.Equal(HttpStatusCode.OK, (await Archive(client)).StatusCode);
+    using var active = await client.GetAsync($"{list}?includeArchived=false");
+    Assert.Equal("[]", await active.Content.ReadAsStringAsync());
+    using var archived = await client.GetAsync($"{list}?includeArchived=true");
+    Assert.Contains(id.ToString(), await archived.Content.ReadAsStringAsync());
+    var retained = (await client.GetFromJsonAsync<EventDetailResponse>($"/api/events/{accepted.EventId}"))!;
+    Assert.Equal(history.BodyBase64, retained.BodyBase64);
+    Assert.Equal(history.SourceName, retained.SourceName);
+    Assert.Equal(destination.Id, Assert.Single(retained.Deliveries).Id);
+    Assert.Equal(destination.DestinationName, Assert.Single(retained.Deliveries).DestinationName);
+    if (configuration == "destinations")
+    {
+      Assert.Equal("Paused", Assert.Single(retained.Deliveries).Status);
+      Assert.Equal(HttpStatusCode.Conflict, (await client.PutAsJsonAsync($"{path}/enabled", new { enabled = true })).StatusCode);
+      var after = await Send(client, source);
+      Assert.Empty((await client.GetFromJsonAsync<EventDetailResponse>($"/api/events/{after.EventId}"))!.Deliveries);
+    }
+    else
+      Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync($"/ingress/{source.RoutingKey.Value}", new StringContent("fictional"))).StatusCode);
+    var otherAccepted = await Send(client, other);
+    Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/events/{otherAccepted.EventId}")).StatusCode);
+    using var outsider = factory.CreateClient();
+    await outsider.PostAsJsonAsync("/api/login", new { email = "other@example.com", password = "secret123" });
+    Assert.Equal(HttpStatusCode.NotFound, (await Archive(outsider)).StatusCode);
+    Assert.Equal(HttpStatusCode.NotFound, (await outsider.GetAsync($"/api/events/{accepted.EventId}")).StatusCode);
+  }
+
+  [Fact]
+  public async Task DestinationPauseStopsFanOutAndResumesTheSameDelivery()
+  {
+    await using var factory = await CreateFactory();
+    var source = await Seed(factory);
+    using var client = factory.CreateClient();
+    var accepted = await Send(client, source);
+    await Login(client);
+    var original = (await client.GetFromJsonAsync<EventDetailResponse>($"/api/events/{accepted.EventId}"))!;
+    var delivery = Assert.Single(original.Deliveries);
+    var path = $"/api/projects/{source.ProjectId}/destinations/{delivery.DestinationId}/enabled";
+    using var anonymous = factory.CreateClient();
+    Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PutAsJsonAsync(path, new { enabled = false })).StatusCode);
+    var other = await Seed(factory, "other@example.com");
+    using var outsider = factory.CreateClient();
+    await outsider.PostAsJsonAsync("/api/login", new { email = "other@example.com", password = "secret123" });
+    Assert.Equal(HttpStatusCode.NotFound, (await outsider.PutAsJsonAsync(path, new { enabled = false })).StatusCode);
+    Assert.Equal(HttpStatusCode.NotFound, (await client.PutAsJsonAsync(
+        $"/api/projects/{other.ProjectId}/destinations/{delivery.DestinationId}/enabled", new { enabled = false })).StatusCode);
+
+    Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync(path, new { enabled = false })).StatusCode);
+    var paused = (await client.GetFromJsonAsync<EventDetailResponse>($"/api/events/{accepted.EventId}"))!;
+    Assert.Equal("Paused", Assert.Single(paused.Deliveries).Status);
+    var during = await Send(client, source);
+    Assert.Empty((await client.GetFromJsonAsync<EventDetailResponse>($"/api/events/{during.EventId}"))!.Deliveries);
+    await using (var scope = factory.Services.CreateAsyncScope())
+      Assert.Null(await scope.ServiceProvider.GetRequiredService<IDeliveryRepository>().StartNext(CancellationToken.None));
+
+    Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync(path, new { enabled = true })).StatusCode);
+    var resumed = Assert.Single((await client.GetFromJsonAsync<EventDetailResponse>($"/api/events/{accepted.EventId}"))!.Deliveries);
+    Assert.Equal(delivery.Id, resumed.Id);
+    Assert.Equal("Pending", resumed.Status);
+    Assert.Empty(resumed.Attempts);
+    await using (var scope = factory.Services.CreateAsyncScope())
+      Assert.Equal(delivery.Id, (await scope.ServiceProvider.GetRequiredService<IDeliveryRepository>().StartNext(CancellationToken.None))!.Id);
+    var after = await Send(client, source);
+    Assert.Single((await client.GetFromJsonAsync<EventDetailResponse>($"/api/events/{after.EventId}"))!.Deliveries);
+  }
+
   [Fact]
   public async Task SigningSecretRotationIsScopedBoundedAndShownOnlyOnce()
   {

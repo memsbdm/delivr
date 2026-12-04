@@ -27,6 +27,16 @@ public sealed class Delivery
     NextAttemptAt = createdAt;
   }
 
+  public void Pause()
+  {
+    if (Status is "Pending" or "Retrying") Status = "Paused";
+  }
+
+  public void Resume()
+  {
+    if (Status == "Paused") Status = Attempts.Count == 0 ? "Pending" : "Retrying";
+  }
+
   public Attempt Start(TimeProvider clock, TimeSpan leaseDuration)
   {
     var now = clock.GetUtcNow();

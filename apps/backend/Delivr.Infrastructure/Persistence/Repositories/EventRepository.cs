@@ -30,11 +30,14 @@ public sealed class EventRepository(AppDbContext dbContext, TimeProvider timePro
       var existing = await FindDuplicate(source.Id, command.IdempotencyKey, cancellationToken);
       if (existing.HasValue) return new AcceptedEvent(existing.Value, true);
     }
-    var destinationIds = await dbContext.Routes.Where(route => route.SourceId == source.Id
-        && route.Destination.IsEnabled && route.Destination.ArchivedAt == null)
-        .Select(route => route.DestinationId).ToListAsync(cancellationToken);
+    var destinations = await dbContext.Destinations.FromSqlInterpolated($"""
+        SELECT d.* FROM "Destinations" d
+        WHERE d."IsEnabled" AND d."ArchivedAt" IS NULL
+          AND EXISTS (SELECT 1 FROM "Routes" r WHERE r."SourceId" = {source.Id} AND r."DestinationId" = d."Id")
+        ORDER BY d."Id" FOR SHARE OF d
+        """).AsNoTracking().ToListAsync(cancellationToken);
     var value = new Event(source.Id, now, command.Body, command.ContentType, command.Headers, command.IdempotencyKey);
-    value.Deliveries.AddRange(destinationIds.Select(id => new Delivery(value.Id, id, now)));
+    value.Deliveries.AddRange(destinations.Select(destination => new Delivery(value.Id, destination.Id, now)));
     dbContext.Events.Add(value);
     try
     {

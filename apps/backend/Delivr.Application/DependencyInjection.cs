@@ -29,6 +29,7 @@ public static class DependencyInjection
     services.AddScoped<GetDestinationHandler>();
     services.AddScoped<CreateDestinationHandler>();
     services.AddScoped<UpdateDestinationHandler>();
+    services.AddScoped<SetDestinationEnabledHandler>();
     services.AddScoped<ArchiveDestinationHandler>();
     services.AddScoped<RotateDestinationSigningSecretHandler>();
     services.AddScoped<ListRoutesHandler>();

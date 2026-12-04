@@ -115,6 +115,29 @@ They do not copy ingress headers or reuse response cookies. Diagnostics retain a
 bytes and only Content-Type, Retry-After, and X-Request-Id (at most 1024 characters each).
 Response excerpts are sensitive, authenticated history data, never application logs.
 
+## Configuration lifecycle (issue #11)
+
+`PUT /api/projects/{projectId}/destinations/{destinationId}/enabled` accepts `{ "enabled": false }`
+to stop new fan-out and pause Pending or Retrying Deliveries atomically. Setting it to `true`
+resumes those same Deliveries as Pending (no Attempts yet) or Retrying, preserving Attempts and
+their original `NextAttemptAt`; reactivation never bypasses a future retry deadline.
+Archived Destinations cannot be reactivated (`409`), and foreign or unavailable configurations
+return `404` without revealing ownership.
+
+Ingestion holds shared Destination row locks through its Event/fan-out commit. Deactivation,
+archival, claim, completion, and lease recovery use Destination-before-Delivery lock ordering.
+Whichever transaction wins establishes the boundary: an earlier fan-out is included in the pause,
+and a later fan-out creates no Delivery for that Destination. No lock spans outbound HTTP.
+Already Processing Attempts may finish normally; retryable or abandoned Attempts become Paused
+when the Destination is inactive, while Delivered and Failed remain terminal.
+
+Project and Source archival reject future ingress without deleting retained Events or Deliveries;
+already accepted work is not cancelled by Source archival. Destination archival also pauses its
+queued work permanently. Owners can still deactivate or archive a Destination after archiving its
+Project, so retained queued traffic can always be stopped. Active configuration lists omit archives, while `includeArchived=true`
+and authenticated Event history retain names, payloads, Deliveries, and Attempts within the same
+Organization authorization boundary. No schema migration is required for these lifecycle changes.
+
 ## Cross-cutting conventions
 
 - Expected business or validation failures are typed results; exceptions represent unexpected failures.

@@ -25,6 +25,164 @@ public sealed class DeliveryRepositoryTests(PostgreSqlFixture postgreSql)
 {
   private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero));
 
+  [Theory]
+  [InlineData(true, false)]
+  [InlineData(false, false)]
+  [InlineData(true, true)]
+  [InlineData(false, true)]
+  public async Task DeactivationAndFanOutSerializeInEitherOrder(bool ingestWins, bool archive)
+  {
+    await Seed(0);
+    await using var setup = Context();
+    var source = await setup.Sources.SingleAsync();
+    var destination = await setup.Destinations.SingleAsync();
+    var project = await setup.Projects.SingleAsync();
+    setup.Add(new Route(project.Id, source.Id, destination.Id));
+    await setup.SaveChangesAsync();
+    var gate = new ReadGate(ingestWins ? "Destinations" : "FOR UPDATE OF d");
+    await using var ingestDb = ingestWins ? Context(gate) : Context();
+    await using var configDb = ingestWins ? Context() : Context(gate);
+    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+    Task<Delivr.Application.Features.Events.AcceptedEvent>? ingestion = null;
+    Task<Delivr.Application.Features.Events.AcceptedEvent> Ingest() => ingestion = Accept();
+    Task<Destination?> Disable() => archive
+        ? new DestinationRepository(configDb).Archive(project.OrganizationId, project.Id, destination.Id, _clock.GetUtcNow(), deadline.Token)
+        : new DestinationRepository(configDb).SetEnabled(project.OrganizationId, project.Id, destination.Id, false, deadline.Token);
+    Task first = ingestWins ? Ingest() : Disable();
+    Task? second = null;
+    try
+    {
+      await gate.Entered.Task.WaitAsync(deadline.Token);
+      second = ingestWins ? Disable() : Ingest();
+      while (await setup.Database.SqlQuery<int>($"""
+          SELECT count(*)::int AS "Value" FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'
+            AND query LIKE '%Destinations%'
+          """).SingleAsync(deadline.Token) == 0)
+      {
+        Assert.False(second.IsCompleted, "Configuration and fan-out must wait for each other's transaction.");
+        await Task.Delay(10, deadline.Token);
+      }
+    }
+    finally { gate.Release.TrySetResult(); }
+    await first;
+    await second!;
+    await using var read = Context();
+    var accepted = await ingestion!;
+    var history = await new EventRepository(read, _clock).Get(project.OrganizationId, accepted.EventId, deadline.Token);
+    if (ingestWins) Assert.Equal("Paused", Assert.Single(history!.Deliveries).Status);
+    else Assert.Empty(history!.Deliveries);
+    Assert.Null(await Repository(read).StartNext(deadline.Token));
+
+    async Task<Delivr.Application.Features.Events.AcceptedEvent> Accept() =>
+        (await new EventRepository(ingestDb, _clock).Ingest(
+            new(source.RoutingKey.Value, [65], "text/plain", [], null), deadline.Token)).AsT0;
+  }
+
+  [Theory]
+  [InlineData(true)]
+  [InlineData(false)]
+  public async Task DisableAndClaimSerializeWithoutCancellingAnAlreadyStartedAttempt(bool claimWins)
+  {
+    await Seed(1);
+    var gate = new ReadGate(claimWins ? "LIMIT 1 FOR UPDATE OF p" : "FOR UPDATE OF d");
+    await using var worker = claimWins ? Context(gate) : Context();
+    await using var config = claimWins ? Context() : Context(gate);
+    var project = await config.Projects.SingleAsync();
+    var destinationId = await config.Destinations.Select(value => value.Id).SingleAsync();
+    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+    Task<Destination?> Disable() => new DestinationRepository(config).SetEnabled(
+        project.OrganizationId, project.Id, destinationId, false, deadline.Token);
+    Task<Delivery?>? claim = null;
+    Task<Destination?>? disable = null;
+    if (claimWins) claim = Repository(worker).StartNext(deadline.Token);
+    else disable = Disable();
+    try
+    {
+      await gate.Entered.Task.WaitAsync(deadline.Token);
+      if (claimWins) disable = Disable();
+      else
+      {
+        claim = Repository(worker).StartNext(deadline.Token);
+        Assert.Null(await claim);
+      }
+    }
+    finally { gate.Release.TrySetResult(); }
+    await disable!;
+    var started = await claim!;
+    if (claimWins)
+    {
+      Assert.NotNull(started);
+      Assert.True(await Repository(worker).Complete(started, new(204, null, [], [], null), deadline.Token));
+    }
+    await using var read = Context();
+    var history = await read.Deliveries.Include(value => value.Attempts).SingleAsync(deadline.Token);
+    Assert.Equal(claimWins ? "Delivered" : "Paused", history.Status);
+    Assert.Equal(claimWins ? 1 : 0, history.Attempts.Count);
+    Assert.Null(await Repository(read).StartNext(deadline.Token));
+  }
+
+  [Theory]
+  [InlineData(204, false, "Delivered", false)]
+  [InlineData(400, false, "Failed", false)]
+  [InlineData(503, false, "Paused", false)]
+  [InlineData(null, true, "Paused", false)]
+  [InlineData(503, false, "Paused", true)]
+  [InlineData(null, true, "Paused", true)]
+  public async Task InFlightAttemptFinishesOrExpiresWhileDisabledWithoutLosingHistory(
+      int? statusCode, bool expired, string expectedStatus, bool disableAfterCompletion)
+  {
+    await Seed(1);
+    await using var worker = Context();
+    var repository = Repository(worker);
+    var delivery = (await repository.StartNext(CancellationToken.None))!;
+    var attemptId = Assert.Single(delivery.Attempts).Id;
+    if (!disableAfterCompletion) await Disable();
+    if (expired)
+    {
+      _clock.Advance(TimeSpan.FromMinutes(1));
+      await using var recovery = Context();
+      Assert.Null(await Repository(recovery).StartNext(CancellationToken.None));
+    }
+    else Assert.True(await repository.Complete(delivery, new(statusCode, null, [], [], "30"), CancellationToken.None));
+    if (disableAfterCompletion) await Disable();
+
+    await using var read = Context();
+    var persisted = await read.Deliveries.Include(value => value.Attempts).SingleAsync();
+    Assert.Equal(expectedStatus, persisted.Status);
+    var attempt = Assert.Single(persisted.Attempts);
+    Assert.Equal(attemptId, attempt.Id);
+    Assert.Equal(expired ? "Abandoned" : "Response", attempt.Outcome);
+    Assert.Null(persisted.LeaseToken);
+    var nextAttemptAt = persisted.NextAttemptAt;
+    if (expectedStatus == "Paused" && !expired)
+      Assert.Equal(_clock.GetUtcNow().AddSeconds(30), nextAttemptAt);
+    var projectToResume = await read.Projects.SingleAsync();
+    await new DestinationRepository(read).SetEnabled(projectToResume.OrganizationId, projectToResume.Id,
+        delivery.DestinationId, true, CancellationToken.None);
+    await read.Entry(persisted).ReloadAsync();
+    Assert.Equal(expectedStatus == "Paused" ? "Retrying" : expectedStatus, persisted.Status);
+    Assert.Equal(nextAttemptAt, persisted.NextAttemptAt);
+    if (expectedStatus == "Paused")
+    {
+      await using var next = Context();
+      Assert.Null(await Repository(next).StartNext(CancellationToken.None));
+      _clock.SetUtcNow(nextAttemptAt!.Value);
+      var resumed = (await Repository(next).StartNext(CancellationToken.None))!;
+      Assert.Equal(delivery.Id, resumed.Id);
+      Assert.Equal(2, resumed.Attempts.Count);
+      Assert.Contains(resumed.Attempts, value => value.Id == attemptId);
+    }
+
+    async Task Disable()
+    {
+      await using var config = Context();
+      var project = await config.Projects.SingleAsync();
+      await new DestinationRepository(config).SetEnabled(project.OrganizationId, project.Id,
+          delivery.DestinationId, false, CancellationToken.None);
+    }
+  }
+
   [Fact]
   public async Task UpgradeKeepsPreviouslyAcceptedUnsafeDestinationsReadableAndDoesNotStarveOtherWork()
   {
@@ -98,7 +256,7 @@ public sealed class DeliveryRepositoryTests(PostgreSqlFixture postgreSql)
   public async Task CompletionAndRecoveryCannotBothFinalizeTheSameAttempt(bool completionWins)
   {
     await Seed(1);
-    var pause = new ReadGate(completionWins ? "AS \"Value\"" : "LIMIT 32 FOR UPDATE SKIP LOCKED");
+    var pause = new ReadGate(completionWins ? "AND \"LeaseToken\"" : "LIMIT 32 FOR UPDATE SKIP LOCKED");
     await using var completingDb = completionWins ? Context(pause) : Context();
     var completing = Repository(completingDb);
     var delivery = (await completing.StartNext(CancellationToken.None))!;

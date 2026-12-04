@@ -52,8 +52,13 @@ public sealed class DeliveryRepository(AppDbContext db, TimeProvider clock, IOpt
 
   public async Task<bool> Complete(Delivery delivery, DeliveryResponse response, CancellationToken cancellationToken)
   {
-    if (delivery.LeaseToken is not { } token) return false;
+    if (delivery.LeaseToken is not { } token || delivery.LeaseExpiresAt <= clock.GetUtcNow()) return false;
     await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+    // Use the same Destination -> Delivery lock order as claim and lifecycle changes.
+    var enabled = await db.Database.SqlQuery<bool>($"""
+        SELECT ("IsEnabled" AND "ArchivedAt" IS NULL) AS "Value" FROM "Destinations"
+        WHERE "Id" = {delivery.DestinationId} FOR UPDATE
+        """).SingleAsync(cancellationToken);
     var now = clock.GetUtcNow();
     var owned = await db.Database.SqlQuery<Guid>($"""
         SELECT "Id" AS "Value" FROM "Deliveries"
@@ -65,6 +70,7 @@ public sealed class DeliveryRepository(AppDbContext db, TimeProvider clock, IOpt
     db.Attach(delivery);
     delivery.Complete(clock, response.StatusCode, response.Error, response.Headers, response.Excerpt,
         response.RetryAfter, Random.Shared.NextDouble());
+    if (!enabled) delivery.Pause();
     await db.SaveChangesAsync(cancellationToken);
     await transaction.CommitAsync(cancellationToken);
     return true;
@@ -74,16 +80,29 @@ public sealed class DeliveryRepository(AppDbContext db, TimeProvider clock, IOpt
   {
     await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
     var now = clock.GetUtcNow();
+    // Lock receivers first, including inactive/archived ones. Recovery must serialize with
+    // pause/resume as well as completion without holding a Delivery lock while waiting on configuration.
+    var destinations = await db.Destinations.FromSqlInterpolated($"""
+        SELECT p.* FROM "Destinations" p
+        WHERE EXISTS (SELECT 1 FROM "Deliveries" d WHERE d."DestinationId" = p."Id"
+          AND d."Status" = 'Processing' AND (d."LeaseExpiresAt" <= {now} OR d."LeaseExpiresAt" IS NULL))
+        ORDER BY p."Id" LIMIT 32 FOR UPDATE OF p SKIP LOCKED
+        """).AsNoTracking().ToListAsync(cancellationToken);
+    if (destinations.Count == 0) return;
+    var destinationIds = destinations.Select(value => value.Id).ToArray();
     var expired = await db.Deliveries.FromSqlInterpolated($"""
         SELECT * FROM "Deliveries"
-        WHERE "Status" = 'Processing' AND ("LeaseExpiresAt" <= {now} OR "LeaseExpiresAt" IS NULL)
+        WHERE "DestinationId" = ANY({destinationIds})
+          AND "Status" = 'Processing' AND ("LeaseExpiresAt" <= {now} OR "LeaseExpiresAt" IS NULL)
         ORDER BY "LeaseExpiresAt" NULLS FIRST, "Id"
         LIMIT 32 FOR UPDATE SKIP LOCKED
         """).ToListAsync(cancellationToken);
     foreach (var delivery in expired)
     {
+      await db.Entry(delivery).ReloadAsync(cancellationToken);
       await db.Entry(delivery).Collection(value => value.Attempts).LoadAsync(cancellationToken);
       delivery.Abandon(clock, Random.Shared.NextDouble());
+      if (!destinations.Single(value => value.Id == delivery.DestinationId).IsEnabled) delivery.Pause();
     }
     await db.SaveChangesAsync(cancellationToken);
     await transaction.CommitAsync(cancellationToken);

@@ -198,6 +198,32 @@ SignalR clients to cover authentication, persisted authorization, two-Organizati
 commit/rollback ordering, Attempt transitions, pause/resume, lease recovery, and both connection
 resynchronization paths.
 
+## Operational statistics (issue #14)
+
+`GET /api/events/statistics` and Angular `/statistics` expose retained operational history through
+the same persisted Organization authorization boundary as Event history. Optional `projectId`,
+`sourceId`, `destinationId`, `status`, `from`, and `until` filters are applied in PostgreSQL.
+The period selects Event reception instants, inclusive `from` and exclusive `until`; offsets are
+normalized to UTC and omitted boundaries include all retained history. Archived configuration
+remains visible. Destination and status must match the same Delivery, including Paused.
+
+Event volume counts distinct matching Events, including zero-route Events when no Delivery filter
+is selected. Delivery counts and the six-status distribution include Replays independently.
+Success rate is Delivered / (Delivered + Failed), null without terminal Deliveries. Attempt count
+includes every started transmission, including unfinished and abandoned Attempts; p50/p95 use
+PostgreSQL continuous percentiles over recorded Attempt durations, null without samples.
+Queue depth is the current Pending + Retrying count within the selected Event cohort and Delivery
+filters, including scheduled future retries, excluding Processing and Paused work. These definitions
+are also shown in the dashboard so filtering does not silently change their interpretation.
+
+One parameterized SQL statement shares an MVCC snapshot across the aggregates and reads only
+identifiers, status, and duration, never retained bodies or response excerpts. It uses the existing
+Organization/Project, Source, Event reception, Delivery Event/Destination/status, and Attempt
+Delivery indexes; no aggregate table or schema migration is introduced. Statistics query keys join
+the existing cancel-before-invalidate SignalR boundary on changes, initial subscription, and
+reconnection. The API remains authoritative. No deployment or production migration is performed,
+and the processor remains disabled by default.
+
 ## Cross-cutting conventions
 
 - Expected business or validation failures are typed results; exceptions represent unexpected failures.

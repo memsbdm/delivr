@@ -37,6 +37,104 @@ namespace Delivr.IntegrationTests.Api;
 public sealed class EventApiTests(PostgreSqlFixture postgreSql)
 {
   [Fact]
+  public async Task StatisticsRequireAuthenticationAndReturnEmptyScopedMetrics()
+  {
+    await using var factory = await CreateFactory();
+    using var client = factory.CreateClient();
+    Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/events/statistics")).StatusCode);
+    await Seed(factory);
+    await Login(client);
+    var empty = (await client.GetFromJsonAsync<Delivr.Application.Features.Events.EventStatistics>("/api/events/statistics"))!;
+    Assert.Equal(0, empty.EventCount);
+    Assert.Equal(0, empty.DeliveryCount);
+    Assert.Equal(0, empty.AttemptCount);
+    Assert.Equal(0, empty.QueueDepth);
+    Assert.Null(empty.SuccessRate);
+    Assert.Null(empty.LatencyP50Ms);
+    Assert.Null(empty.LatencyP95Ms);
+    Assert.Equal(6, empty.Statuses.Count);
+    Assert.All(empty.Statuses, status => Assert.Equal(0, status.Count));
+    foreach (var query in new[] { "status=Unknown", "from=2026-12-02&until=2026-12-01" })
+      Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync($"/api/events/statistics?{query}")).StatusCode);
+    await using var scope = factory.Services.CreateAsyncScope();
+    await scope.ServiceProvider.GetRequiredService<AppDbContext>().Users.ExecuteDeleteAsync();
+    Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/events/statistics")).StatusCode);
+  }
+
+  [Fact]
+  public async Task StatisticsAggregateRetainedHistoryWithoutFanOutDuplicationAndApplyEveryFilter()
+  {
+    await using var factory = await CreateFactory();
+    var source = await Seed(factory);
+    var foreign = await Seed(factory, "other@example.com");
+    using var client = factory.CreateClient();
+    await Send(client, foreign);
+    var start = new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
+    Guid destinationId;
+    await using (var scope = factory.Services.CreateAsyncScope())
+    {
+      var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+      var destination = await db.Destinations.SingleAsync(value => value.ProjectId == source.ProjectId);
+      destinationId = destination.Id;
+      var second = new Destination(source.ProjectId, DestinationName.Create("Second receiver").AsT0,
+          DestinationUrl.Create("https://example.com/second").AsT0, [2], "v1");
+      var value = new Event(source.Id, start, [], "text/plain", [], null);
+      foreach (var (code, duration) in new[] { (204, 10), (200, 20), (400, 40), (503, 100) })
+      {
+        var delivery = new Delivery(value.Id, code == 503 ? second.Id : destinationId, start);
+        var clock = new FakeTimeProvider(start);
+        delivery.Start(clock, TimeSpan.FromMinutes(1));
+        clock.Advance(TimeSpan.FromMilliseconds(duration));
+        delivery.Complete(clock, code, null, [], [], null, 0.5);
+        value.Deliveries.Add(delivery);
+      }
+      var processing = new Delivery(value.Id, destinationId, start);
+      processing.Start(new FakeTimeProvider(start), TimeSpan.FromMinutes(1));
+      var paused = new Delivery(value.Id, destinationId, start);
+      paused.Pause();
+      value.Deliveries.AddRange([processing, paused, new Delivery(value.Id, destinationId, start)]);
+      // Zero-route Events count unless a Delivery filter requires a matching Delivery.
+      db.AddRange(second, value, new Event(source.Id, start, [], "text/plain", [], null),
+          new Event(source.Id, start.AddSeconds(-1), [], "text/plain", [], null),
+          new Event(source.Id, start.AddSeconds(1), [], "text/plain", [], null));
+      await db.SaveChangesAsync();
+      // Archived configuration must not hide retained operational history.
+      (await db.Sources.FindAsync(source.Id))!.Archive(start);
+      await db.SaveChangesAsync();
+    }
+    await Login(client);
+    var period = "from=2026-12-01T13:00:00%2B01:00&until=2026-12-01T13:00:01%2B01:00";
+    async Task<Delivr.Application.Features.Events.EventStatistics> Read(string query) =>
+        (await client.GetFromJsonAsync<Delivr.Application.Features.Events.EventStatistics>($"/api/events/statistics?{query}"))!;
+    var all = await Read(period);
+    Assert.Equal(2, all.EventCount);
+    Assert.Equal(7, all.DeliveryCount);
+    Assert.Equal(5, all.AttemptCount);
+    Assert.Equal(2, all.QueueDepth);
+    Assert.Equal(2d / 3, all.SuccessRate);
+    Assert.Equal(30, all.LatencyP50Ms);
+    Assert.Equal(91, all.LatencyP95Ms!.Value, 8);
+    Assert.Equal(new long[] { 1, 1, 1, 1, 2, 1 }, all.Statuses.Select(value => value.Count));
+    var filtered = await Read($"{period}&projectId={source.ProjectId}&sourceId={source.Id}&destinationId={destinationId}");
+    Assert.Equal(1, filtered.EventCount);
+    Assert.Equal(6, filtered.DeliveryCount);
+    Assert.Equal(4, filtered.AttemptCount);
+    Assert.Equal(1, filtered.QueueDepth);
+    Assert.Equal(20, filtered.LatencyP50Ms);
+    Assert.Equal(38, filtered.LatencyP95Ms!.Value, 8);
+    var pausedOnly = await Read($"{period}&status=Paused");
+    Assert.Equal(1, pausedOnly.DeliveryCount);
+    Assert.Equal(0, pausedOnly.QueueDepth);
+    Assert.Null(pausedOnly.SuccessRate);
+    Assert.Null(pausedOnly.LatencyP50Ms);
+    Assert.Equal(0, (await Read($"{period}&destinationId={destinationId}&status=Retrying")).DeliveryCount);
+    Assert.Equal(1, (await Read($"{period}&status=Retrying")).DeliveryCount);
+    foreach (var query in new[] { $"sourceId={foreign.Id}", $"projectId={foreign.ProjectId}", $"destinationId={Guid.NewGuid()}",
+                 "from=2026-12-01T12:00:00Z&until=2026-12-01T12:00:00Z" })
+      Assert.Equal(0, (await Read(query)).EventCount);
+  }
+
+  [Fact]
   public async Task RealtimeRequiresAnAuthenticatedSession()
   {
     await using var factory = await CreateFactory();
@@ -147,6 +245,12 @@ public sealed class EventApiTests(PostgreSqlFixture postgreSql)
           (await hints.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10))).EventId);
       var delivery = Assert.Single((await client.GetFromJsonAsync<EventDetailResponse>($"/api/events/{accepted.EventId}"))!.Deliveries);
       Assert.Equal(status, delivery.Status);
+      var statistics = (await client.GetFromJsonAsync<Delivr.Application.Features.Events.EventStatistics>("/api/events/statistics"))!;
+      Assert.Equal(1, statistics.EventCount);
+      Assert.Equal(1, statistics.DeliveryCount);
+      Assert.Equal(delivery.Attempts.Count, statistics.AttemptCount);
+      Assert.Equal(status is "Pending" or "Retrying" ? 1 : 0, statistics.QueueDepth);
+      Assert.Equal(1, Assert.Single(statistics.Statuses, value => value.Status == status).Count);
       return delivery;
     }
     var initial = await Read("Pending");

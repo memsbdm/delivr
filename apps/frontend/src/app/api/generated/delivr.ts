@@ -123,6 +123,39 @@ export interface EventPage {
   nextCursor: string | null;
 }
 
+export interface StatusCount {
+  status: string;
+  /** @pattern ^-?(?:0|[1-9]\d*)$ */
+  count: number | string;
+}
+
+export interface EventStatistics {
+  /** @pattern ^-?(?:0|[1-9]\d*)$ */
+  eventCount: number | string;
+  /** @pattern ^-?(?:0|[1-9]\d*)$ */
+  deliveryCount: number | string;
+  /** @pattern ^-?(?:0|[1-9]\d*)$ */
+  attemptCount: number | string;
+  /** @pattern ^-?(?:0|[1-9]\d*)$ */
+  queueDepth: number | string;
+  /**
+   * @nullable
+   * @pattern ^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$
+   */
+  successRate: number | string | null;
+  /**
+   * @nullable
+   * @pattern ^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$
+   */
+  latencyP50Ms: number | string | null;
+  /**
+   * @nullable
+   * @pattern ^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$
+   */
+  latencyP95Ms: number | string | null;
+  statuses: StatusCount[];
+}
+
 export type GetEventEndpointResponseHeaders = { [key: string]: string };
 
 export interface GetEventEndpointResponse {
@@ -295,6 +328,15 @@ export type ListEventsParams = {
   /** @pattern ^-?(?:0|[1-9]\d*)$ */
   limit?: number | string;
   cursor?: string;
+};
+
+export type GetEventStatisticsParams = {
+  projectId?: string;
+  sourceId?: string;
+  destinationId?: string;
+  status?: string;
+  from?: string;
+  until?: string;
 };
 
 type AngularHttpParamValue = string | number | boolean | Array<string | number | boolean>;
@@ -2299,6 +2341,90 @@ export function injectListEvents<
     // Resolve options if getter function (for signal reactivity)
     const _options = typeof options === "function" ? options() : options;
     return getListEventsQueryOptions(http, _params, _options);
+  }) as CreateQueryResult<TData, TError>;
+
+  return query;
+}
+
+export const getEventStatistics = (
+  http: HttpClient,
+  params?: GetEventStatisticsParams,
+  options?: { signal?: AbortSignal | null },
+): Promise<EventStatistics> => {
+  const httpParams = params
+    ? new HttpParams({ fromObject: filterParams(params, new Set<string>([])) })
+    : undefined;
+  const url = `/api/events/statistics`;
+  const request$ = http.get<EventStatistics>(url, { params: httpParams });
+  if (options?.signal) {
+    return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, "abort"))));
+  }
+  return lastValueFrom(request$);
+};
+
+export const getGetEventStatisticsQueryKey = (params?: GetEventStatisticsParams) => {
+  return [`/api/events/statistics`, ...(params ? [params] : [])] as const;
+};
+
+export const getGetEventStatisticsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getEventStatistics>>,
+  TError = HttpValidationProblemDetails | void,
+>(
+  http: HttpClient,
+  params?: GetEventStatisticsParams,
+  options?: {
+    query?: Partial<
+      CreateQueryOptions<Awaited<ReturnType<typeof getEventStatistics>>, TError, TData>
+    >;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetEventStatisticsQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getEventStatistics>>> = ({ signal }) =>
+    getEventStatistics(http, params, { signal, ...fetchOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as CreateQueryOptions<
+    Awaited<ReturnType<typeof getEventStatistics>>,
+    TError,
+    TData
+  >;
+};
+
+export type GetEventStatisticsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getEventStatistics>>
+>;
+export type GetEventStatisticsQueryError = HttpValidationProblemDetails | void;
+
+export function injectGetEventStatistics<
+  TData = Awaited<ReturnType<typeof getEventStatistics>>,
+  TError = HttpValidationProblemDetails | void,
+>(
+  params?: GetEventStatisticsParams | (() => GetEventStatisticsParams | undefined),
+  options?:
+    | {
+        query?: Partial<
+          CreateQueryOptions<Awaited<ReturnType<typeof getEventStatistics>>, TError, TData>
+        >;
+        fetch?: RequestInit;
+      }
+    | (() => {
+        query?: Partial<
+          CreateQueryOptions<Awaited<ReturnType<typeof getEventStatistics>>, TError, TData>
+        >;
+        fetch?: RequestInit;
+      }),
+): CreateQueryResult<TData, TError> {
+  const http = inject(HttpClient);
+
+  const query = injectQuery(() => {
+    // Resolve params if getter function (for signal reactivity)
+    const _params = typeof params === "function" ? params() : params;
+    // Resolve options if getter function (for signal reactivity)
+    const _options = typeof options === "function" ? options() : options;
+    return getGetEventStatisticsQueryOptions(http, _params, _options);
   }) as CreateQueryResult<TData, TError>;
 
   return query;

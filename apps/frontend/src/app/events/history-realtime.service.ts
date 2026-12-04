@@ -1,7 +1,11 @@
 import { Service, effect, inject } from "@angular/core";
 import { HubConnectionBuilder, LogLevel } from "@microsoft/signalr";
 import { QueryClient, type QueryFilters } from "@tanstack/angular-query";
-import { getGetEventQueryKey, getListEventsQueryKey } from "../api/generated/delivr";
+import {
+  getGetEventQueryKey,
+  getListEventsQueryKey,
+  getGetEventStatisticsQueryKey,
+} from "../api/generated/delivr";
 import { AuthService } from "../auth/auth.service";
 
 @Service()
@@ -76,6 +80,7 @@ export class HistoryRealtimeService {
   private async invalidate(eventId?: string): Promise<void> {
     const affected: QueryFilters[] = [
       { queryKey: getListEventsQueryKey() },
+      { queryKey: getGetEventStatisticsQueryKey() },
       eventId
         ? { queryKey: getGetEventQueryKey(eventId) }
         : {

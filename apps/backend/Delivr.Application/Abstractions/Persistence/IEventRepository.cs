@@ -8,4 +8,5 @@ public interface IEventRepository
   Task<OneOf<AcceptedEvent, SourceNotFound>> Ingest(IngestEventCommand command, CancellationToken cancellationToken);
   Task<IReadOnlyList<EventSummary>> List(Guid organizationId, HistoryFilter filter, CancellationToken cancellationToken);
   Task<EventDetail?> Get(Guid organizationId, Guid eventId, CancellationToken cancellationToken);
+  Task<EventStatistics> GetStatistics(Guid organizationId, StatisticsFilter filter, CancellationToken cancellationToken);
 }

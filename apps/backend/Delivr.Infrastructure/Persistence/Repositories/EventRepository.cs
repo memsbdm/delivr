@@ -10,6 +10,51 @@ namespace Delivr.Infrastructure.Persistence.Repositories;
 
 public sealed class EventRepository(AppDbContext dbContext, TimeProvider timeProvider) : IEventRepository
 {
+  public async Task<EventStatistics> GetStatistics(Guid organizationId, StatisticsFilter filter, CancellationToken cancellationToken)
+  {
+    // One statement gives all metrics the same MVCC snapshot, without loading retained bodies or Attempts.
+    var row = await dbContext.Database.SqlQuery<StatisticsRow>($"""
+        WITH events AS MATERIALIZED (
+          SELECT e."Id" FROM "Events" e
+          JOIN "Sources" s ON s."Id" = e."SourceId"
+          JOIN "Projects" p ON p."Id" = s."ProjectId"
+          WHERE p."OrganizationId" = {organizationId}
+            AND ({filter.ProjectId}::uuid IS NULL OR p."Id" = {filter.ProjectId})
+            AND ({filter.SourceId}::uuid IS NULL OR s."Id" = {filter.SourceId})
+            AND ({filter.From.HasValue} = false OR e."ReceivedAt" >= {filter.From.GetValueOrDefault().ToUniversalTime()})
+            AND ({filter.Until.HasValue} = false OR e."ReceivedAt" < {filter.Until.GetValueOrDefault().ToUniversalTime()})
+        ), deliveries AS MATERIALIZED (
+          SELECT d."Id", d."EventId", d."Status" FROM "Deliveries" d
+          JOIN events e ON e."Id" = d."EventId"
+          WHERE ({filter.DestinationId}::uuid IS NULL OR d."DestinationId" = {filter.DestinationId})
+            AND ({filter.Status}::text IS NULL OR d."Status" = {filter.Status})
+        ), attempts AS (
+          SELECT a."DurationMs" FROM "Attempts" a JOIN deliveries d ON d."Id" = a."DeliveryId"
+        )
+        SELECT
+          (SELECT count(*) FROM events e WHERE
+            ({filter.DestinationId}::uuid IS NULL AND {filter.Status}::text IS NULL)
+            OR EXISTS (SELECT 1 FROM deliveries d WHERE d."EventId" = e."Id")) AS "EventCount",
+          count(*) AS "DeliveryCount",
+          (SELECT count(*) FROM attempts) AS "AttemptCount",
+          count(*) FILTER (WHERE "Status" IN ('Pending', 'Retrying')) AS "QueueDepth",
+          count(*) FILTER (WHERE "Status" = 'Delivered')::float8 /
+            NULLIF(count(*) FILTER (WHERE "Status" IN ('Delivered', 'Failed')), 0) AS "SuccessRate",
+          (SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY "DurationMs") FROM attempts) AS "LatencyP50Ms",
+          (SELECT percentile_cont(0.95) WITHIN GROUP (ORDER BY "DurationMs") FROM attempts) AS "LatencyP95Ms",
+          ARRAY[count(*) FILTER (WHERE "Status" = 'Pending'), count(*) FILTER (WHERE "Status" = 'Processing'),
+            count(*) FILTER (WHERE "Status" = 'Retrying'), count(*) FILTER (WHERE "Status" = 'Paused'),
+            count(*) FILTER (WHERE "Status" = 'Delivered'), count(*) FILTER (WHERE "Status" = 'Failed')] AS "StatusCounts"
+        FROM deliveries
+        """).SingleAsync(cancellationToken);
+    string[] statuses = ["Pending", "Processing", "Retrying", "Paused", "Delivered", "Failed"];
+    return new(row.EventCount, row.DeliveryCount, row.AttemptCount, row.QueueDepth, row.SuccessRate,
+        row.LatencyP50Ms, row.LatencyP95Ms, statuses.Select((status, index) => new StatusCount(status, row.StatusCounts[index])).ToArray());
+  }
+
+  private sealed record StatisticsRow(long EventCount, long DeliveryCount, long AttemptCount, long QueueDepth,
+      double? SuccessRate, double? LatencyP50Ms, double? LatencyP95Ms, long[] StatusCounts);
+
   public async Task<OneOf<AcceptedEvent, SourceNotFound>> Ingest(IngestEventCommand command, CancellationToken cancellationToken)
   {
     var key = RoutingKey.Create(command.RoutingKey);

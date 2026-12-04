@@ -38,6 +38,7 @@ public static class DependencyInjection
     services.AddScoped<IngestEventHandler>();
     services.AddScoped<ListEventsHandler>();
     services.AddScoped<GetEventHandler>();
+    services.AddScoped<GetEventStatisticsHandler>();
     services.AddScoped<ReplayDeliveryHandler>();
     services.AddScoped<ProcessDeliveryHandler>();
 

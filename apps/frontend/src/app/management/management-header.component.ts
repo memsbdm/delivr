@@ -12,6 +12,9 @@ import { AuthService } from "../auth/auth.service";
     >
       <a routerLink="/" class="text-xl font-extrabold dark:text-off-white">DelivR</a>
       <div class="flex items-center gap-4">
+        <a routerLink="/statistics" class="font-bold text-violet-800 underline dark:text-violet-400"
+          >Dashboard</a
+        >
         <a routerLink="/events" class="font-bold text-violet-800 underline dark:text-violet-400"
           >Events</a
         >

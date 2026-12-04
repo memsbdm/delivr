@@ -1,0 +1,217 @@
+<app-management-header />
+<main class="mx-auto max-w-6xl px-[clamp(1rem,5vw,4rem)] py-10 lg:py-16">
+  <div class="flex flex-wrap items-center justify-between gap-4">
+    <div>
+      <h1 class="text-4xl font-bold tracking-tight">Operational dashboard</h1>
+      <p class="mt-3 text-gray-600 dark:text-gray-300">
+        Live Delivery health from retained Event history.
+      </p>
+    </div>
+    <button
+      type="button"
+      class="rounded-ms border px-4 py-3 font-bold disabled:opacity-60"
+      [disabled]="statistics.isFetching()"
+      (click)="statistics.refetch()"
+    >
+      Refresh
+    </button>
+  </div>
+  <form
+    class="mt-8 grid gap-4 rounded-ms border border-gray-300 bg-off-white p-5 sm:grid-cols-2 lg:grid-cols-3 dark:border-gray-600 dark:bg-gray-800"
+    (submit)="$event.preventDefault(); apply()"
+  >
+    <label class="grid gap-2 font-bold"
+      >Project
+      <select
+        class="min-w-0 rounded border border-gray-400 bg-off-white p-3 text-gray-800"
+        [formField]="filters.projectId"
+        (change)="projectChanged()"
+      >
+        <option value="">All projects</option>
+        @for (project of projects.data() ?? []; track project.id) {
+          <option [value]="project.id">
+            {{ project.name }}{{ project.isArchived ? " (archived)" : "" }}
+          </option>
+        }
+      </select>
+    </label>
+    <label class="grid gap-2 font-bold"
+      >Source
+      <select
+        class="min-w-0 rounded border border-gray-400 bg-off-white p-3 text-gray-800"
+        [formField]="filters.sourceId"
+      >
+        <option value="">All sources</option>
+        @for (source of sources.data() ?? []; track source.id) {
+          <option [value]="source.id">
+            {{ source.name }}{{ source.isArchived ? " (archived)" : "" }}
+          </option>
+        }
+      </select>
+    </label>
+    <label class="grid gap-2 font-bold"
+      >Destination
+      <select
+        class="min-w-0 rounded border border-gray-400 bg-off-white p-3 text-gray-800"
+        [formField]="filters.destinationId"
+      >
+        <option value="">All destinations</option>
+        @for (destination of destinations.data() ?? []; track destination.id) {
+          <option [value]="destination.id">
+            {{ destination.name }}{{ destination.isArchived ? " (archived)" : "" }}
+          </option>
+        }
+      </select>
+    </label>
+    <label class="grid gap-2 font-bold"
+      >Delivery status
+      <select
+        class="min-w-0 rounded border border-gray-400 bg-off-white p-3 text-gray-800"
+        [formField]="filters.status"
+      >
+        <option value="">All statuses</option>
+        <option value="Pending">Pending</option>
+        <option value="Processing">Processing</option>
+        <option value="Retrying">Retrying</option>
+        <option value="Paused">Paused</option>
+        <option value="Delivered">Delivered</option>
+        <option value="Failed">Failed</option>
+      </select>
+    </label>
+    <label class="grid gap-2 font-bold"
+      >From (UTC, inclusive)
+      <input
+        type="datetime-local"
+        class="min-w-0 rounded border border-gray-400 bg-off-white p-3 text-gray-800"
+        [formField]="filters.from"
+      />
+    </label>
+    <label class="grid gap-2 font-bold"
+      >Until (UTC, exclusive)
+      <input
+        type="datetime-local"
+        class="min-w-0 rounded border border-gray-400 bg-off-white p-3 text-gray-800"
+        [formField]="filters.until"
+      />
+    </label>
+    <div class="sm:col-span-2 lg:col-span-3 flex flex-wrap items-center gap-4">
+      <button type="submit" class="rounded-ms bg-violet-800 px-5 py-3 font-bold text-off-white">
+        Apply filters
+      </button>
+      <p class="text-sm text-gray-600 dark:text-gray-300">
+        Choose a project for Source or Destination choices. Blank dates include all retained Events.
+      </p>
+    </div>
+    @if (
+      projects.isError() || (model().projectId && (sources.isError() || destinations.isError()))
+    ) {
+      <p class="sm:col-span-2 lg:col-span-3 text-red-800 dark:text-red-300" role="alert">
+        Some filter choices could not be loaded. Refresh the page to try again.
+      </p>
+    }
+  </form>
+  <section
+    class="mt-8"
+    aria-label="Operational statistics"
+    [attr.aria-busy]="statistics.isFetching()"
+  >
+    @if (statistics.isPending()) {
+      <p role="status">Loading statistics…</p>
+    } @else if (statistics.isError()) {
+      <div
+        class="rounded-ms border border-red-700 bg-red-100 p-5 text-red-800 dark:bg-gray-800 dark:text-red-300"
+        role="alert"
+      >
+        <p>{{ events.errorMessage(statistics.error()) }}</p>
+        <button type="button" class="mt-3 font-bold underline" (click)="statistics.refetch()">
+          Try again
+        </button>
+      </div>
+    } @else if (statistics.data(); as data) {
+      @if (data.eventCount === 0) {
+        <div
+          class="mb-6 rounded-ms border border-gray-300 bg-off-white p-5 dark:border-gray-600 dark:bg-gray-800"
+          role="status"
+        >
+          <h2 class="text-xl font-bold">No events found</h2>
+          <p class="mt-2">Send an Event to a Source URL, or change the filters.</p>
+        </div>
+      }
+      <dl class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div
+          class="rounded-ms border border-gray-300 bg-off-white p-5 dark:border-gray-600 dark:bg-gray-800"
+        >
+          <dt class="font-bold">Event volume</dt>
+          <dd class="mt-3 text-3xl font-bold">{{ data.eventCount | number }}</dd>
+        </div>
+        <div
+          class="rounded-ms border border-gray-300 bg-off-white p-5 dark:border-gray-600 dark:bg-gray-800"
+        >
+          <dt class="font-bold">Deliveries</dt>
+          <dd class="mt-3 text-3xl font-bold">{{ data.deliveryCount | number }}</dd>
+        </div>
+        <div
+          class="rounded-ms border border-gray-300 bg-off-white p-5 dark:border-gray-600 dark:bg-gray-800"
+        >
+          <dt class="font-bold">Attempts started</dt>
+          <dd class="mt-3 text-3xl font-bold">{{ data.attemptCount | number }}</dd>
+        </div>
+        <div
+          class="rounded-ms border border-gray-300 bg-off-white p-5 dark:border-gray-600 dark:bg-gray-800"
+        >
+          <dt class="font-bold">Queue depth</dt>
+          <dd class="mt-3 text-3xl font-bold">
+            {{ data.queueDepth | number }}
+            <p class="mt-2 text-sm font-normal">Pending + Retrying, including future retries.</p>
+          </dd>
+        </div>
+        <div
+          class="rounded-ms border border-gray-300 bg-off-white p-5 dark:border-gray-600 dark:bg-gray-800"
+        >
+          <dt class="font-bold">Success rate</dt>
+          <dd class="mt-3 text-3xl font-bold">
+            {{ data.successRate === null ? "—" : (data.successRate | percent: "1.0-1") }}
+            <p class="mt-2 text-sm font-normal">Delivered / (Delivered + Failed).</p>
+          </dd>
+        </div>
+        <div
+          class="rounded-ms border border-gray-300 bg-off-white p-5 dark:border-gray-600 dark:bg-gray-800"
+        >
+          <dt class="font-bold">Attempt latency p50</dt>
+          <dd class="mt-3 text-3xl font-bold">
+            {{ data.latencyP50Ms === null ? "—" : (data.latencyP50Ms | number: "1.0-1")
+            }}<span class="text-base">{{ data.latencyP50Ms === null ? "" : " ms" }}</span>
+          </dd>
+        </div>
+        <div
+          class="rounded-ms border border-gray-300 bg-off-white p-5 dark:border-gray-600 dark:bg-gray-800"
+        >
+          <dt class="font-bold">Attempt latency p95</dt>
+          <dd class="mt-3 text-3xl font-bold">
+            {{ data.latencyP95Ms === null ? "—" : (data.latencyP95Ms | number: "1.0-1")
+            }}<span class="text-base">{{ data.latencyP95Ms === null ? "" : " ms" }}</span>
+          </dd>
+        </div>
+      </dl>
+      <section
+        class="mt-6 rounded-ms border border-gray-300 bg-off-white p-5 dark:border-gray-600 dark:bg-gray-800"
+        aria-labelledby="status-heading"
+      >
+        <h2 id="status-heading" class="text-xl font-bold">Delivery status distribution</h2>
+        <dl class="mt-5 grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-6">
+          @for (status of data.statuses; track status.status) {
+            <div>
+              <dt>{{ status.status }}</dt>
+              <dd class="mt-2 text-2xl font-bold">{{ status.count | number }}</dd>
+            </div>
+          }
+        </dl>
+      </section>
+      <p class="mt-5 text-sm text-gray-600 dark:text-gray-300">
+        All metrics use the selected Event reception period and filters, including queue depth.
+        Attempts include unfinished and abandoned transmissions; latency uses recorded durations
+        only. Replays count as separate Deliveries. “—” means no applicable sample.
+      </p>
+    }
+  </section>
+</main>

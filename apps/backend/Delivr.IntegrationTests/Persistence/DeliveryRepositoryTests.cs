@@ -25,6 +25,41 @@ public sealed class DeliveryRepositoryTests(PostgreSqlFixture postgreSql)
 {
   private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero));
 
+  [Fact]
+  public async Task RetentionFencesLateCompletionAndAReplayAlreadyWaitingOnTheDestination()
+  {
+    await Seed(1);
+    _clock.Advance(TimeSpan.FromDays(31));
+    await using var worker = Context();
+    var started = (await Repository(worker).StartNext(CancellationToken.None))!;
+    await using var read = Context();
+    var organizationId = await read.Projects.Select(value => value.OrganizationId).SingleAsync();
+    var gate = new ReadGate("FOR UPDATE OF d SKIP LOCKED");
+    await using var cleaner = Context(gate);
+    await using var replayDb = Context();
+    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+    var cleanup = new EventRepository(cleaner, _clock).DeleteExpired(deadline.Token);
+    Task<Delivery?>? replay = null;
+    try
+    {
+      await gate.Entered.Task.WaitAsync(deadline.Token);
+      replay = Repository(replayDb).Replay(organizationId, started.EventId, started.Id, deadline.Token);
+      while (await read.Database.SqlQuery<int>($"""
+          SELECT count(*)::int AS "Value" FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%original%'
+          """).SingleAsync(deadline.Token) == 0)
+      {
+        Assert.False(replay.IsCompleted);
+        await Task.Delay(10, deadline.Token);
+      }
+    }
+    finally { gate.Release.TrySetResult(); }
+    Assert.Equal(1, await cleanup);
+    Assert.Null(await replay!);
+    Assert.False(await Repository(worker).Complete(started, new(204, null, [], [], null), deadline.Token));
+    Assert.Null(await new EventRepository(read, _clock).Get(organizationId, started.EventId, deadline.Token));
+  }
+
   [Theory]
   [InlineData(true, false)]
   [InlineData(false, false)]

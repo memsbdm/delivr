@@ -30,7 +30,7 @@ public static class DependencyInjection
             .AddInterceptors(serviceProvider.GetRequiredService<TimestampInterceptor>()));
     services.AddScoped<IUserRepository, UserRepository>();
     services.AddScoped<IDemoRepository, DemoRepository>();
-    services.AddHostedService<DemoCleanupWorker>();
+    services.AddHostedService<RetentionCleanupWorker>();
     services.AddScoped<IProjectRepository, ProjectRepository>();
     services.AddScoped<ISourceRepository, SourceRepository>();
     services.AddScoped<IDestinationRepository, DestinationRepository>();

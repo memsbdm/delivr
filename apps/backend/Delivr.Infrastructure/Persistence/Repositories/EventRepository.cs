@@ -3,6 +3,7 @@ using Delivr.Application.Features.Demo;
 using Delivr.Application.Features.Events;
 using Delivr.Domain.Entities;
 using Delivr.Domain.ValueObjects;
+using Delivr.Infrastructure.Observability;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Npgsql;
@@ -13,6 +14,41 @@ namespace Delivr.Infrastructure.Persistence.Repositories;
 public sealed class EventRepository(AppDbContext dbContext, TimeProvider timeProvider,
     IOptionsMonitor<DemoOptions>? demoOptions = null) : IEventRepository
 {
+  public async Task<int> DeleteExpired(CancellationToken cancellationToken)
+  {
+    await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+    var cutoff = timeProvider.GetUtcNow().AddDays(-30);
+    // Select only identifiers, never load retained bodies for maintenance.
+    var candidates = await dbContext.Database.SqlQuery<Guid>($"""
+        SELECT e."Id" AS "Value" FROM "Events" e
+        JOIN "Sources" s ON s."Id" = e."SourceId"
+        JOIN "Projects" p ON p."Id" = s."ProjectId"
+        WHERE e."ReceivedAt" <= {cutoff}
+          AND NOT EXISTS (SELECT 1 FROM "DemoSessions" demo WHERE demo."OrganizationId" = p."OrganizationId")
+        ORDER BY e."ReceivedAt", e."Id" LIMIT 32
+        """).ToArrayAsync(cancellationToken);
+    // Destination-before-Event/Delivery ordering also fences Replay and late completions.
+    // Never wait behind another worker's receiver lock, or delete an Event whose fan-out
+    // includes a receiver we could not lock.
+    var destinations = await dbContext.Database.SqlQuery<Guid>($"""
+        SELECT d."Id" AS "Value" FROM "Destinations" d
+        WHERE EXISTS (SELECT 1 FROM "Deliveries" work WHERE work."DestinationId" = d."Id" AND work."EventId" = ANY({candidates}))
+        ORDER BY d."Id" FOR UPDATE OF d SKIP LOCKED
+        """).ToArrayAsync(cancellationToken);
+    var ids = await dbContext.Database.SqlQuery<Guid>($"""
+        SELECT e."Id" AS "Value" FROM "Events" e
+        WHERE e."Id" = ANY({candidates})
+          AND NOT EXISTS (SELECT 1 FROM "Deliveries" work WHERE work."EventId" = e."Id"
+            AND NOT (work."DestinationId" = ANY({destinations})))
+        ORDER BY e."Id" FOR UPDATE OF e SKIP LOCKED
+        """).ToArrayAsync(cancellationToken);
+    // Notify while the ownership path still exists; PostgreSQL publishes only after commit.
+    foreach (var id in ids) await HistoryNotifications.EventChanged(dbContext, id, cancellationToken);
+    var deleted = await dbContext.Events.Where(value => ids.Contains(value.Id)).ExecuteDeleteAsync(cancellationToken);
+    await transaction.CommitAsync(cancellationToken);
+    return deleted;
+  }
+
   public async Task<EventStatistics> GetStatistics(Guid organizationId, StatisticsFilter filter, CancellationToken cancellationToken)
   {
     // One statement gives all metrics the same MVCC snapshot, without loading retained bodies or Attempts.
@@ -60,6 +96,7 @@ public sealed class EventRepository(AppDbContext dbContext, TimeProvider timePro
 
   public async Task<OneOf<AcceptedEvent, SourceNotFound, DemoRateLimited>> Ingest(IngestEventCommand command, CancellationToken cancellationToken)
   {
+    using var activity = OperationalTelemetry.Start("event.ingest");
     var key = RoutingKey.Create(command.RoutingKey);
     if (!key.IsT0) return new SourceNotFound();
     var now = timeProvider.GetUtcNow();
@@ -92,6 +129,8 @@ public sealed class EventRepository(AppDbContext dbContext, TimeProvider timePro
       if (existing.HasValue)
       {
         await transaction.CommitAsync(cancellationToken);
+        activity?.SetTag("event.id", existing.Value);
+        activity?.SetTag("event.duplicate", true);
         return new AcceptedEvent(existing.Value, true);
       }
     }
@@ -111,6 +150,8 @@ public sealed class EventRepository(AppDbContext dbContext, TimeProvider timePro
       await dbContext.SaveChangesAsync(cancellationToken);
       await HistoryNotifications.EventChanged(dbContext, value.Id, cancellationToken);
       await transaction.CommitAsync(cancellationToken);
+      activity?.SetTag("event.id", value.Id);
+      activity?.SetTag("event.duplicate", false);
       return new AcceptedEvent(value.Id, false);
     }
     catch (DbUpdateException exception) when (exception.InnerException is PostgresException
@@ -120,6 +161,8 @@ public sealed class EventRepository(AppDbContext dbContext, TimeProvider timePro
       foreach (var delivery in value.Deliveries.ToArray()) dbContext.Entry(delivery).State = EntityState.Detached;
       dbContext.Entry(value).State = EntityState.Detached;
       var existing = await FindDuplicate(source.Id, command.IdempotencyKey!, cancellationToken);
+      activity?.SetTag("event.id", existing);
+      activity?.SetTag("event.duplicate", true);
       return new AcceptedEvent(existing!.Value, true);
     }
   }

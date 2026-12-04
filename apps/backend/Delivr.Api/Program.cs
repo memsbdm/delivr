@@ -95,6 +95,7 @@ if (isCreateUserCommand)
   return;
 }
 
+app.UsePrivacySafeTelemetry();
 app.UseAuthentication();
 app.UseAuthorization();
 

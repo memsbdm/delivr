@@ -1,6 +1,7 @@
 using Delivr.Application.Abstractions.Outbound;
 using Delivr.Application.Abstractions.Persistence;
 using Delivr.Domain.Entities;
+using Delivr.Infrastructure.Observability;
 using Delivr.Infrastructure.Outbound;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -25,7 +26,9 @@ public sealed class DeliveryRepository(AppDbContext db, TimeProvider clock, IOpt
         """).AsNoTracking().ToListAsync(cancellationToken);
     var destination = destinations.SingleOrDefault();
     if (destination is null) return null;
-    var original = await db.Deliveries.AsNoTracking().SingleAsync(value => value.Id == deliveryId, cancellationToken);
+    // Retention may have deleted the history while this statement waited on the Destination.
+    var original = await db.Deliveries.AsNoTracking().SingleOrDefaultAsync(value => value.Id == deliveryId, cancellationToken);
+    if (original is null) return null;
     var replay = original.Replay(clock.GetUtcNow());
     if (!destination.IsEnabled || destination.IsArchived) replay.Pause();
     db.Deliveries.Add(replay);
@@ -37,6 +40,7 @@ public sealed class DeliveryRepository(AppDbContext db, TimeProvider clock, IOpt
 
   public async Task<Delivery?> StartNext(CancellationToken cancellationToken)
   {
+    using var activity = OperationalTelemetry.Start("delivery.claim");
     await RecoverExpired(cancellationToken);
     var now = clock.GetUtcNow();
     await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
@@ -74,11 +78,19 @@ public sealed class DeliveryRepository(AppDbContext db, TimeProvider clock, IOpt
     await db.SaveChangesAsync(cancellationToken);
     await HistoryNotifications.EventChanged(db, delivery.EventId, cancellationToken);
     await transaction.CommitAsync(cancellationToken);
+    activity?.SetTag("event.id", delivery.EventId);
+    activity?.SetTag("delivery.id", delivery.Id);
+    activity?.SetTag("destination.id", delivery.DestinationId);
+    activity?.SetTag("attempt.number", delivery.Attempts.Count);
     return delivery;
   }
 
   public async Task<bool> Complete(Delivery delivery, DeliveryResponse response, CancellationToken cancellationToken)
   {
+    using var activity = OperationalTelemetry.Start("delivery.complete");
+    activity?.SetTag("delivery.id", delivery.Id);
+    activity?.SetTag("event.id", delivery.EventId);
+    activity?.SetTag("delivery.committed", false);
     if (delivery.LeaseToken is not { } token || delivery.LeaseExpiresAt <= clock.GetUtcNow()) return false;
     await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
     // Use the same Destination -> Delivery lock order as claim and lifecycle changes.
@@ -101,11 +113,18 @@ public sealed class DeliveryRepository(AppDbContext db, TimeProvider clock, IOpt
     await db.SaveChangesAsync(cancellationToken);
     await HistoryNotifications.EventChanged(db, delivery.EventId, cancellationToken);
     await transaction.CommitAsync(cancellationToken);
+    activity?.SetTag("delivery.committed", true);
+    activity?.SetTag("delivery.status", delivery.Status);
+    activity?.SetTag("http.response.status_code", response.StatusCode);
+    OperationalTelemetry.DeliveryOutcomes.Add(1, new KeyValuePair<string, object?>("status", delivery.Status));
+    OperationalTelemetry.AttemptDuration.Record(delivery.Attempts[^1].DurationMs!.Value,
+        new KeyValuePair<string, object?>("status", delivery.Status));
     return true;
   }
 
   private async Task RecoverExpired(CancellationToken cancellationToken)
   {
+    using var activity = OperationalTelemetry.Start("delivery.recover_leases");
     await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
     var now = clock.GetUtcNow();
     // Lock receivers first, including inactive/archived ones. Recovery must serialize with
@@ -136,5 +155,7 @@ public sealed class DeliveryRepository(AppDbContext db, TimeProvider clock, IOpt
     foreach (var eventId in expired.Select(value => value.EventId).Distinct())
       await HistoryNotifications.EventChanged(db, eventId, cancellationToken);
     await transaction.CommitAsync(cancellationToken);
+    activity?.SetTag("lease.recovered", expired.Count);
+    OperationalTelemetry.LeaseRecoveries.Add(expired.Count);
   }
 }

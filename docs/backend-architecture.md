@@ -274,6 +274,60 @@ uses generated management contracts, Angular Query, and the existing SignalR can
 flow for HTTP resynchronization, including session counts after external curl ingestion. Losing hints
 does not lose data; reconnect and Refresh history refetch authoritative retained history.
 
+## Retention and privacy-safe observability (issue #16)
+
+`RetentionCleanupWorker` runs once per minute even when `Demo:Enabled` and `Delivery:Enabled`
+are false, without resolving encryption keys. Each pass preserves the existing 32-session/256-rate-window
+demo cleanup and deletes at most 32 private Events received at or before UTC now minus 30 days.
+The Event's reception instant anchors its entire history: Deliveries, Attempts, excerpts, and even
+recent Replays expire together, including Pending, Processing, or Paused work. Private Organizations
+and configuration survive; deleting an Event releases its Source-scoped Idempotency Key.
+Demo Organizations and their data instead use the session's absolute 24-hour expiry.
+
+Private cleanup selects identifiers only, locks the associated Destinations in ID order, then claims
+Events with `FOR UPDATE SKIP LOCKED`. An Event is skipped if any of its Destinations could not be
+locked. This preserves Destination-before-Delivery ordering with claims, completion, configuration,
+and Replay; concurrent cleaners never delete the same history twice. No lock spans outbound I/O.
+A waiting Replay rechecks that its original still exists after taking the Destination lock and returns
+not found if retention won. Late completion cannot resurrect deleted history. A request already sent
+to a private receiver may still have an external effect after retention; fencing protects stored data,
+not the remote side effect. Data-free Event invalidations commit with deletion so history and
+statistics can refetch. Physical deletion is periodic, not an exact-time database TTL; a backlog or
+locked batch is retried on subsequent ticks. Monitor cleanup and queue health rather than treating
+30 days as a guarantee that every byte disappears at that exact instant.
+
+Telemetry is an explicit allowlist, not a blacklist of known secret field names. All built-in log
+providers accept only reviewed Delivery worker, retention worker, and history-listener categories at
+Information or above. Framework HTTP, EF Core, Npgsql, HttpClient, authentication, and exception logs
+are omitted even if deployment logging is set to Trace. Console and OTLP scopes are disabled.
+Reviewed logs use constant messages and numeric operational fields; never pass an exception object,
+payload, URL, arbitrary header, or excerpt to these categories. Review the allowlist when adding a
+new logging category. Host startup and raw SQL diagnostics are intentionally unavailable in app logs;
+readiness probes, safe HTTP status/timing telemetry, and generic worker failures remain available.
+
+Optional OTLP export subscribes only to the application-owned `Delivr` ActivitySource and Meter,
+not automatic ASP.NET, Npgsql, or HttpClient instrumentation. HTTP spans contain a route template
+(or `unmatched`), a bounded method, status, and duration, never the actual ingress path, query, host,
+or headers. Delivery spans contain Event/Delivery/Destination identifiers, Attempt number, status,
+and fixed error codes. Correlation IDs survive, but caller tracestate and baggage do not. No exception
+event or response diagnostic is recorded. Payloads and excerpts remain available only through
+authorized retained history, not telemetry.
+
+| Metric | Meaning / bounded labels |
+| --- | --- |
+| `delivr.http.duration` | Seconds per request; route template, method, response status |
+| `delivr.attempt.duration` | Milliseconds of completed Attempts; durable Delivery status |
+| `delivr.delivery.outcomes` | Committed Attempt outcomes; durable Delivery status |
+| `delivr.lease.recoveries` | Count of recovered expired leases |
+| `delivr.retention.deleted` | Deleted roots; `private_event` or `demo_session` |
+| `delivr.queue.depth` | Minute snapshot; Pending, Retrying, Processing, or Paused |
+
+Metrics never label by technical ID or content. Queue snapshots are database-wide values reported
+by each replica: select one replica or take a maximum, do not sum them. Attempt/deletion/recovery
+counters are per-process contributions and may be summed across replicas. These are operational
+diagnostics, not a transactional billing ledger. No migration, deployment, or default feature
+activation is introduced by this change; role separation remains in #17.
+
 ## Cross-cutting conventions
 
 - Expected business or validation failures are typed results; exceptions represent unexpected failures.

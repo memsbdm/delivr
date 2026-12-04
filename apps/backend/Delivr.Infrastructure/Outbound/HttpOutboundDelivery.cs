@@ -4,6 +4,7 @@ using System.Text;
 using Delivr.Application.Abstractions.Outbound;
 using Delivr.Application.Abstractions.Security;
 using Delivr.Domain.ValueObjects;
+using Delivr.Infrastructure.Observability;
 using Microsoft.Extensions.Options;
 
 namespace Delivr.Infrastructure.Outbound;
@@ -13,6 +14,9 @@ public sealed class HttpOutboundDelivery(HttpClient client, IOptions<DeliveryOpt
 {
   public async Task<DeliveryResponse> Send(OutboundMessage message, CancellationToken cancellationToken)
   {
+    using var activity = OperationalTelemetry.Start("delivery.send");
+    activity?.SetTag("delivery.id", message.DeliveryId);
+    activity?.SetTag("event.id", message.EventId);
     cancellationToken.ThrowIfCancellationRequested();
     if (DestinationUrl.Create(message.Url).IsT1)
       return new(null, "destination_blocked", [], [], null);
@@ -60,6 +64,7 @@ public sealed class HttpOutboundDelivery(HttpClient client, IOptions<DeliveryOpt
           ? await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token)
           : await simulator.SendAsync(request, linked.Token);
       statusCode = (int)response.StatusCode;
+      activity?.SetTag("http.response.status_code", statusCode);
       foreach (var name in new[] { "content-type", "retry-after", "x-request-id" })
       {
         if (!response.Headers.TryGetValues(name, out var values)
@@ -80,14 +85,17 @@ public sealed class HttpOutboundDelivery(HttpClient client, IOptions<DeliveryOpt
     }
     catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
     {
+      activity?.SetTag("error.type", "timeout");
       return new(statusCode, statusCode.HasValue ? "response_timeout" : "timeout", headers, excerpt[..length], retryAfter);
     }
     catch (HttpRequestException exception) when (exception.InnerException is BlockedDestinationException)
     {
+      activity?.SetTag("error.type", "destination_blocked");
       return new(null, "destination_blocked", [], [], null);
     }
     catch (Exception exception) when (exception is HttpRequestException or IOException)
     {
+      activity?.SetTag("error.type", "network");
       cancellationToken.ThrowIfCancellationRequested();
       return new(statusCode, statusCode.HasValue ? "response_network" : "network", headers, excerpt[..length], retryAfter);
     }

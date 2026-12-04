@@ -10,6 +10,7 @@ public sealed class Delivery
   public Event Event { get; private set; } = null!;
   public Guid DestinationId { get; private set; }
   public Destination Destination { get; private set; } = null!;
+  public Guid? ReplayedFromDeliveryId { get; private set; }
   public string Status { get; private set; } = "Pending";
   public DateTimeOffset CreatedAt { get; private set; }
   public DateTimeOffset? NextAttemptAt { get; private set; }
@@ -26,6 +27,9 @@ public sealed class Delivery
     CreatedAt = createdAt;
     NextAttemptAt = createdAt;
   }
+
+  public Delivery Replay(DateTimeOffset createdAt) =>
+      new(EventId, DestinationId, createdAt) { ReplayedFromDeliveryId = Id };
 
   public void Pause()
   {

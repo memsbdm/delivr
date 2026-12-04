@@ -117,9 +117,20 @@
         Delivery is at least once, with no ordering guarantee. A Destination may receive duplicates
         and must deduplicate using the Delivery identifier.
       </p>
+      <p class="mt-3 text-sm text-gray-600 dark:text-gray-300">
+        Replay creates a new linked Delivery with eight fresh Attempts. It may send the same Event
+        again, even if the original succeeded. Inactive Destinations keep new Replays paused.
+      </p>
+      <div class="mt-3" role="status">{{ replayNotice() }}</div>
+      @if (replayError(); as error) {
+        <p class="mt-3 font-bold text-red-800 dark:text-red-300" role="alert">{{ error }}</p>
+      }
       <ul class="mt-5 grid gap-4">
         @for (delivery of deliveries(); track delivery.id) {
-          <li class="rounded border border-gray-300 p-4 dark:border-gray-600">
+          <li
+            [id]="'delivery-' + delivery.id"
+            class="scroll-mt-6 rounded border border-gray-300 p-4 dark:border-gray-600"
+          >
             <div class="flex flex-wrap justify-between gap-3">
               <h3 class="font-bold">{{ delivery.destinationName }}</h3>
               <span class="rounded-full bg-amber-100 px-3 py-1 text-sm font-bold text-amber-900">{{
@@ -127,6 +138,28 @@
               }}</span>
             </div>
             <p class="mt-3 break-all font-mono text-xs">{{ delivery.id }}</p>
+            @if (delivery.replayedFromDeliveryId; as parentId) {
+              <p class="mt-3 text-sm">
+                Replay of
+                <a
+                  [routerLink]="[]"
+                  [fragment]="'delivery-' + parentId"
+                  class="break-all font-mono font-bold text-violet-800 underline dark:text-violet-400"
+                  >{{ parentId }}</a
+                >
+              </p>
+            } @else {
+              <p class="mt-3 text-sm">Original Delivery</p>
+            }
+            <button
+              type="button"
+              class="mt-4 rounded border border-violet-800 px-4 py-2 font-bold text-violet-800 hover:bg-violet-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-600 disabled:opacity-50 dark:border-violet-400 dark:text-violet-400 dark:hover:bg-gray-700"
+              [disabled]="replaying() !== null"
+              [attr.aria-label]="'Replay Delivery ' + delivery.id"
+              (click)="replay(delivery.id)"
+            >
+              {{ replaying() === delivery.id ? "Creating Replay…" : "Replay Delivery" }}
+            </button>
             <p class="mt-3 text-sm">
               Created {{ delivery.createdAt | date: "medium" : "UTC" }} UTC
             </p>

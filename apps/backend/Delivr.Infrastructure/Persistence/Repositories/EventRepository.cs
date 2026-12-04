@@ -92,6 +92,6 @@ public sealed class EventRepository(AppDbContext dbContext, TimeProvider timePro
             delivery.NextAttemptAt, delivery.Attempts.OrderBy(attempt => attempt.Number).Select(attempt =>
                 new AttemptSummary(attempt.Id, attempt.Number, attempt.StartedAt, attempt.FinishedAt,
                     attempt.DurationMs, attempt.StatusCode, attempt.Outcome, attempt.Error, attempt.ResponseHeaders,
-                    Convert.ToBase64String(attempt.ResponseExcerpt))).ToArray())).ToArray());
+                    Convert.ToBase64String(attempt.ResponseExcerpt))).ToArray(), delivery.ReplayedFromDeliveryId)).ToArray());
   }
 }

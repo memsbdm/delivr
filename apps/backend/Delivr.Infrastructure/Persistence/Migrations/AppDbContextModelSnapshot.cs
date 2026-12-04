@@ -95,12 +95,17 @@ namespace Delivr.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset?>("NextAttemptAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("ReplayedFromDeliveryId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ReplayedFromDeliveryId");
 
                     b.HasIndex("EventId", "DestinationId");
 
@@ -415,6 +420,11 @@ namespace Delivr.Infrastructure.Persistence.Migrations
                         .HasForeignKey("EventId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("Delivr.Domain.Entities.Delivery", null)
+                        .WithMany()
+                        .HasForeignKey("ReplayedFromDeliveryId")
+                        .OnDelete(DeleteBehavior.NoAction);
 
                     b.Navigation("Destination");
 

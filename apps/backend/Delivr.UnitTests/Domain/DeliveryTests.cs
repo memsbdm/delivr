@@ -94,7 +94,7 @@ public sealed class DeliveryTests
   }
 
   [Fact]
-  public void EightAttemptsUseTheGlobalScheduleAndCannotStartEarlyOrAfterExhaustion()
+  public void EightAttemptsUseTheGlobalScheduleAndReplayGetsAnIndependentBudget()
   {
     var clock = new Clock();
     var delivery = new Delivery(Guid.NewGuid(), Guid.NewGuid(), clock.Now);
@@ -112,6 +112,30 @@ public sealed class DeliveryTests
     Assert.Null(delivery.NextAttemptAt);
     Assert.Equal(8, delivery.Attempts.Count);
     Assert.Throws<InvalidOperationException>(() => delivery.Start(clock, TimeSpan.FromMinutes(1)));
+
+    clock.Now = clock.Now.AddHours(2);
+    var replay = delivery.Replay(clock.Now);
+    Assert.NotEqual(delivery.Id, replay.Id);
+    Assert.Equal(delivery.Id, replay.ReplayedFromDeliveryId);
+    Assert.Equal(delivery.EventId, replay.EventId);
+    Assert.Equal(delivery.DestinationId, replay.DestinationId);
+    Assert.Equal(clock.Now, replay.CreatedAt);
+    Assert.Equal(clock.Now, replay.NextAttemptAt);
+    Assert.Equal("Pending", replay.Status);
+    Assert.Empty(replay.Attempts);
+    Assert.Null(replay.LeaseToken);
+    Assert.Null(replay.LeaseExpiresAt);
+    for (var index = 0; index < 8; index++)
+    {
+      replay.Start(clock, TimeSpan.FromMinutes(1));
+      replay.Complete(clock, 503, null, [], [], null, 0.5);
+      if (replay.NextAttemptAt.HasValue) clock.Now = replay.NextAttemptAt.Value;
+    }
+    Assert.Equal("Failed", replay.Status);
+    Assert.Equal(8, replay.Attempts.Count);
+    Assert.Equal("Failed", delivery.Status);
+    Assert.Equal(8, delivery.Attempts.Count);
+    Assert.Null(delivery.ReplayedFromDeliveryId);
   }
 
   [Theory]

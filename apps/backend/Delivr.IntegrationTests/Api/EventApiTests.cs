@@ -32,6 +32,101 @@ namespace Delivr.IntegrationTests.Api;
 public sealed class EventApiTests(PostgreSqlFixture postgreSql)
 {
   [Theory]
+  [InlineData(204)]
+  [InlineData(400)]
+  [InlineData(503)]
+  public async Task ReplayCreatesIndependentLinkedHistoryWithoutChangingTheOriginal(int statusCode)
+  {
+    await using var factory = await CreateFactory();
+    var source = await Seed(factory);
+    using var client = factory.CreateClient();
+    var accepted = await Send(client, source);
+    for (var number = 1; number <= (statusCode == 503 ? 8 : 1); number++)
+    {
+      await using var scope = factory.Services.CreateAsyncScope();
+      var repository = scope.ServiceProvider.GetRequiredService<IDeliveryRepository>();
+      var delivery = (await repository.StartNext(CancellationToken.None))!;
+      Assert.True(await repository.Complete(delivery, new(statusCode, null, new() { ["x-request-id"] = "original" },
+          Encoding.UTF8.GetBytes("original response"), null), CancellationToken.None));
+      ((FakeTimeProvider)factory.Services.GetRequiredService<TimeProvider>()).Advance(TimeSpan.FromDays(1));
+    }
+    await Login(client);
+    var path = $"/api/events/{accepted.EventId}";
+    var before = (await client.GetFromJsonAsync<EventDetailResponse>(path))!;
+    var original = Assert.Single(before.Deliveries);
+    Assert.Equal(statusCode == 204 ? "Delivered" : "Failed", original.Status);
+    var replayPath = $"{path}/deliveries/{original.Id}/replay";
+    using var anonymous = factory.CreateClient();
+    Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsync(replayPath, null)).StatusCode);
+    await Seed(factory, "other@example.com");
+    using var outsider = factory.CreateClient();
+    await outsider.PostAsJsonAsync("/api/login", new { email = "other@example.com", password = "secret123" });
+    Assert.Equal(HttpStatusCode.NotFound, (await outsider.PostAsync(replayPath, null)).StatusCode);
+    Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync(
+        $"/api/events/{Guid.NewGuid()}/deliveries/{original.Id}/replay", null)).StatusCode);
+    Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync($"{path}/deliveries/{Guid.NewGuid()}/replay", null)).StatusCode);
+    Assert.Equal(HttpStatusCode.Created, (await client.PostAsync(replayPath, null)).StatusCode);
+    var after = (await client.GetFromJsonAsync<EventDetailResponse>(path))!;
+    Assert.Equal(before.BodyBase64, after.BodyBase64);
+    Assert.Equal(System.Text.Json.JsonSerializer.Serialize(original),
+        System.Text.Json.JsonSerializer.Serialize(after.Deliveries.Single(value => value.Id == original.Id)));
+    var replay = Assert.Single(after.Deliveries, value => value.Id != original.Id);
+    Assert.Equal(original.Id, replay.ReplayedFromDeliveryId);
+    Assert.Equal(original.DestinationId, replay.DestinationId);
+    Assert.Equal("Pending", replay.Status);
+    Assert.Empty(replay.Attempts);
+    await using (var scope = factory.Services.CreateAsyncScope())
+    {
+      var repository = scope.ServiceProvider.GetRequiredService<IDeliveryRepository>();
+      var claimed = (await repository.StartNext(CancellationToken.None))!;
+      Assert.Equal(replay.Id, claimed.Id);
+      Assert.Equal(1, Assert.Single(claimed.Attempts).Number);
+    }
+    // Replay of a Replay links to its immediate parent, even when that parent is processing.
+    Assert.Equal(HttpStatusCode.Created, (await client.PostAsync($"{path}/deliveries/{replay.Id}/replay", null)).StatusCode);
+    var lineage = (await client.GetFromJsonAsync<EventDetailResponse>(path))!;
+    Assert.Single(lineage.Deliveries, value => value.ReplayedFromDeliveryId == replay.Id);
+    Assert.Equal(3, lineage.Deliveries.Count);
+  }
+
+  [Theory]
+  [InlineData(false)]
+  [InlineData(true)]
+  public async Task ReplayRespectsDestinationPauseAndArchivalIncludingConcurrentChanges(bool archive)
+  {
+    await using var factory = await CreateFactory();
+    var source = await Seed(factory);
+    using var client = factory.CreateClient();
+    var accepted = await Send(client, source);
+    await Login(client);
+    var path = $"/api/events/{accepted.EventId}";
+    var original = Assert.Single((await client.GetFromJsonAsync<EventDetailResponse>(path))!.Deliveries);
+    var destinationPath = $"/api/projects/{source.ProjectId}/destinations/{original.DestinationId}";
+    var changes = await Task.WhenAll(
+        client.PostAsync($"{path}/deliveries/{original.Id}/replay", null),
+        archive ? client.DeleteAsync(destinationPath)
+            : client.PutAsJsonAsync($"{destinationPath}/enabled", new { enabled = false }));
+    Assert.Equal(HttpStatusCode.Created, changes[0].StatusCode);
+    Assert.Equal(HttpStatusCode.OK, changes[1].StatusCode);
+    Assert.Equal(HttpStatusCode.Created, (await client.PostAsync($"{path}/deliveries/{original.Id}/replay", null)).StatusCode);
+    var paused = (await client.GetFromJsonAsync<EventDetailResponse>(path))!;
+    Assert.Equal(3, paused.Deliveries.Count);
+    Assert.All(paused.Deliveries, value => Assert.Equal("Paused", value.Status));
+    await using (var scope = factory.Services.CreateAsyncScope())
+      Assert.Null(await scope.ServiceProvider.GetRequiredService<IDeliveryRepository>().StartNext(CancellationToken.None));
+    if (!archive)
+    {
+      Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync($"{destinationPath}/enabled", new { enabled = true })).StatusCode);
+      var resumed = (await client.GetFromJsonAsync<EventDetailResponse>(path))!;
+      Assert.All(resumed.Deliveries, value => Assert.Equal("Pending", value.Status));
+    }
+    // Retention can remove the Event and the complete Replay lineage in one cascade.
+    await using var cleanup = factory.Services.CreateAsyncScope();
+    await cleanup.ServiceProvider.GetRequiredService<AppDbContext>().Events.Where(value => value.Id == accepted.EventId).ExecuteDeleteAsync();
+    Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(path)).StatusCode);
+  }
+
+  [Theory]
   [InlineData(false)]
   [InlineData(true)]
   public async Task OwnerCanStillStopQueuedTrafficAfterProjectArchival(bool archiveDestination)

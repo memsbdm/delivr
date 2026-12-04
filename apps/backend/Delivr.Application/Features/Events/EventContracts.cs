@@ -14,7 +14,8 @@ public sealed record EventPage(IReadOnlyList<EventSummary> Items, string? NextCu
 public sealed record EventDetail(Event Event, string SourceName, Guid ProjectId,
     IReadOnlyList<DeliverySummary> Deliveries);
 public sealed record DeliverySummary(Guid Id, Guid DestinationId, string DestinationName, string Status,
-    DateTimeOffset CreatedAt, DateTimeOffset? NextAttemptAt, IReadOnlyList<AttemptSummary> Attempts);
+    DateTimeOffset CreatedAt, DateTimeOffset? NextAttemptAt, IReadOnlyList<AttemptSummary> Attempts,
+    Guid? ReplayedFromDeliveryId);
 public sealed record AttemptSummary(Guid Id, int Number, DateTimeOffset StartedAt, DateTimeOffset? FinishedAt,
     double? DurationMs, int? StatusCode, string Outcome, string? Error,
     IReadOnlyDictionary<string, string> ResponseHeaders, string ResponseExcerptBase64);

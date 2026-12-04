@@ -138,6 +138,28 @@ Project, so retained queued traffic can always be stopped. Active configuration 
 and authenticated Event history retain names, payloads, Deliveries, and Attempts within the same
 Organization authorization boundary. No schema migration is required for these lifecycle changes.
 
+## Delivery Replay (issue #12)
+
+`POST /api/events/{eventId}/deliveries/{deliveryId}/replay` creates a new Delivery for the same
+immutable Event and Destination, returning `201` with its identifier, status, and immediate parent
+`ReplayedFromDeliveryId`. Any retained Delivery can be replayed, including successful, exhausted,
+processing, paused, and previously replayed Deliveries. The original state and every Attempt remain
+unchanged. Each Replay has a new identifier, no lease or Attempts, and its own eight-Attempt budget.
+The Event detail response and Angular view expose the lineage and link back to the parent Delivery.
+
+Authorization resolves the current persisted Organization and scopes both Event and Delivery;
+foreign or mismatched identifiers return `404`. Replay locks the Destination until insertion commits,
+using the same lock order as lifecycle changes. An inactive or archived Destination produces a Paused
+Replay; reactivation resumes it normally, while archival keeps it paused. Route changes and Source
+or Project archival do not rewrite accepted delivery decisions. Replaying a successful Delivery can
+repeat effects at the receiver under a new Delivery identifier; at-least-once, unordered semantics
+still apply.
+
+Apply the additive `AddDeliveryReplay` migration explicitly before rolling out this version. Existing
+Deliveries receive a null parent identifier. The self-reference prevents dangling lineage without
+cascading a single Delivery deletion into its Replays; deleting the Event can still remove its entire
+history. This change does not enable the processor or apply any production migration automatically.
+
 ## Cross-cutting conventions
 
 - Expected business or validation failures are typed results; exceptions represent unexpected failures.

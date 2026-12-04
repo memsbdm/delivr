@@ -9,6 +9,31 @@ namespace Delivr.Infrastructure.Persistence.Repositories;
 
 public sealed class DeliveryRepository(AppDbContext db, TimeProvider clock, IOptions<DeliveryOptions> options) : IDeliveryRepository
 {
+  public async Task<Delivery?> Replay(Guid organizationId, Guid eventId, Guid deliveryId, CancellationToken cancellationToken)
+  {
+    await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+    // Serialize with Destination lifecycle changes so Replay cannot bypass an operational pause.
+    var destinations = await db.Destinations.FromSqlInterpolated($"""
+        SELECT d.* FROM "Destinations" d
+        JOIN "Deliveries" original ON original."DestinationId" = d."Id"
+        JOIN "Events" e ON e."Id" = original."EventId"
+        JOIN "Sources" s ON s."Id" = e."SourceId"
+        JOIN "Projects" p ON p."Id" = s."ProjectId"
+        WHERE original."Id" = {deliveryId} AND e."Id" = {eventId}
+          AND p."OrganizationId" = {organizationId}
+        FOR UPDATE OF d
+        """).AsNoTracking().ToListAsync(cancellationToken);
+    var destination = destinations.SingleOrDefault();
+    if (destination is null) return null;
+    var original = await db.Deliveries.AsNoTracking().SingleAsync(value => value.Id == deliveryId, cancellationToken);
+    var replay = original.Replay(clock.GetUtcNow());
+    if (!destination.IsEnabled || destination.IsArchived) replay.Pause();
+    db.Deliveries.Add(replay);
+    await db.SaveChangesAsync(cancellationToken);
+    await transaction.CommitAsync(cancellationToken);
+    return replay;
+  }
+
   public async Task<Delivery?> StartNext(CancellationToken cancellationToken)
   {
     await RecoverExpired(cancellationToken);

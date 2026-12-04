@@ -91,6 +91,8 @@ export interface DeliverySummary {
   /** @nullable */
   nextAttemptAt: string | null;
   attempts: AttemptSummary[];
+  /** @nullable */
+  replayedFromDeliveryId: string | null;
 }
 
 export interface DestinationResponse {
@@ -203,6 +205,12 @@ export interface ProjectResponse {
 export interface RenameProjectEndpointRequest {
   /** @nullable */
   name: string | null;
+}
+
+export interface ReplayDeliveryEndpointResponse {
+  id: string;
+  replayedFromDeliveryId: string;
+  status: string;
 }
 
 export interface RotateDestinationSigningSecretEndpointRequest {
@@ -2366,6 +2374,83 @@ export function injectGetEvent<TData = Awaited<ReturnType<typeof getEvent>>, TEr
 
   return query;
 }
+
+export const replayDelivery = (
+  http: HttpClient,
+  eventId: string,
+  deliveryId: string,
+  options?: { signal?: AbortSignal | null },
+): Promise<ReplayDeliveryEndpointResponse> => {
+  const url = `/api/events/${eventId}/deliveries/${deliveryId}/replay`;
+  const request$ = http.post<ReplayDeliveryEndpointResponse>(url, undefined);
+  if (options?.signal) {
+    return lastValueFrom(request$.pipe(takeUntil(fromEvent(options.signal, "abort"))));
+  }
+  return lastValueFrom(request$);
+};
+
+export const getReplayDeliveryMutationKey = () => ["replayDelivery"] as const;
+
+export const getReplayDeliveryMutationOptions = <TError = void, TContext = unknown>(
+  http: HttpClient,
+  options?: {
+    mutation?: CreateMutationOptions<
+      Awaited<ReturnType<typeof replayDelivery>>,
+      TError,
+      ReplayDeliveryMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+): CreateMutationOptions<
+  Awaited<ReturnType<typeof replayDelivery>>,
+  TError,
+  ReplayDeliveryMutationVariables,
+  TContext
+> => {
+  const mutationKey = getReplayDeliveryMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof replayDelivery>>,
+    ReplayDeliveryMutationVariables
+  > = (props) => {
+    const { eventId, deliveryId } = props ?? {};
+
+    return replayDelivery(http, eventId, deliveryId, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ReplayDeliveryMutationResult = NonNullable<Awaited<ReturnType<typeof replayDelivery>>>;
+
+export type ReplayDeliveryMutationError = void;
+export type ReplayDeliveryMutationVariables = { eventId: string; deliveryId: string };
+
+export const injectReplayDelivery = <TError = void, TContext = unknown>(options?: {
+  mutation?: CreateMutationOptions<
+    Awaited<ReturnType<typeof replayDelivery>>,
+    TError,
+    ReplayDeliveryMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): CreateMutationResult<
+  Awaited<ReturnType<typeof replayDelivery>>,
+  TError,
+  ReplayDeliveryMutationVariables,
+  TContext
+> => {
+  const http = inject(HttpClient);
+  const replayDeliveryMutationOptions = getReplayDeliveryMutationOptions(http, options);
+
+  return injectMutation(() => replayDeliveryMutationOptions);
+};
 
 export const ingestEvent = (
   http: HttpClient,

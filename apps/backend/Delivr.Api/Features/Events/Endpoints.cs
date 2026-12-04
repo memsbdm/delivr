@@ -7,6 +7,7 @@ public static class Endpoints
     var events = endpoints.MapGroup("/events").WithTags("Events").RequireAuthorization();
     events.MapListEventsEndpoint();
     events.MapGetEventEndpoint();
+    events.MapReplayDeliveryEndpoint();
     return events;
   }
 }

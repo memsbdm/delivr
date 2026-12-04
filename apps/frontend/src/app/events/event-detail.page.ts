@@ -1,6 +1,7 @@
 import { DatePipe, KeyValuePipe } from "@angular/common";
 import { Component, computed, inject, signal } from "@angular/core";
 import { ActivatedRoute, RouterLink } from "@angular/router";
+import { apiProblemMessage } from "../api/api-error";
 import { injectGetEvent, type GetEventEndpointResponse } from "../api/generated/delivr";
 import { ManagementHeaderComponent } from "../management/management-header.component";
 import { EventService } from "./event.service";
@@ -19,6 +20,39 @@ export class EventDetailPage {
     this.route.snapshot.paramMap.get("eventId") ?? "",
     { query: { retry: false } },
   );
+  protected readonly replaying = signal<string | null>(null);
+  protected readonly replayError = signal<string | null>(null);
+  protected readonly replayNotice = signal<string | null>(null);
+
+  protected async replay(deliveryId: string): Promise<void> {
+    const eventId = this.detail.data()?.id;
+    if (!eventId || this.replaying()) return;
+    this.replaying.set(deliveryId);
+    this.replayError.set(null);
+    this.replayNotice.set(null);
+    const result = await this.events.replay(eventId, deliveryId);
+    this.replaying.set(null);
+    if (result.ok) {
+      this.replayNotice.set(
+        "Replay created with its own eight-Attempt budget. The original history is unchanged.",
+      );
+    } else {
+      switch (result.problem.kind) {
+        case "network":
+          this.replayError.set(
+            "The Replay could not be confirmed. Refresh history before trying again.",
+          );
+          break;
+        case "validation":
+        case "unauthorized":
+        case "problem":
+        case "unexpected":
+          this.replayError.set(apiProblemMessage(result.problem));
+          break;
+      }
+    }
+  }
+
   protected readonly view = signal<"raw" | "json" | "base64">("raw");
   protected readonly body = computed(() => {
     const encoded = this.detail.data()?.bodyBase64;
